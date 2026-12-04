@@ -12,7 +12,7 @@ afterEach(() => {
 });
 
 describe("recipeServiceUrl", () => {
-  it("resolves both endpoints from the default service URL", () => {
+  it("resolves extraction and nutrition endpoints from the default service URL", () => {
     delete process.env.RECIPE_SERVICE_URL;
 
     expect(recipeServiceUrl("extract").toString()).toBe(
@@ -21,13 +21,22 @@ describe("recipeServiceUrl", () => {
     expect(recipeServiceUrl("extract-link").toString()).toBe(
       "http://127.0.0.1:8001/extract-link",
     );
+    expect(recipeServiceUrl("nutrition/search").toString()).toBe(
+      "http://127.0.0.1:8001/nutrition/search",
+    );
+    expect(recipeServiceUrl("nutrition/foods/123456").toString()).toBe(
+      "http://127.0.0.1:8001/nutrition/foods/123456",
+    );
   });
 
-  it("resolves an endpoint from a configured service base URL", () => {
+  it("resolves endpoints from a configured service base URL", () => {
     process.env.RECIPE_SERVICE_URL = "https://recipes.example/v1/";
 
     expect(recipeServiceUrl("extract-link").toString()).toBe(
       "https://recipes.example/v1/extract-link",
+    );
+    expect(recipeServiceUrl("nutrition/search").toString()).toBe(
+      "https://recipes.example/v1/nutrition/search",
     );
   });
 
@@ -36,6 +45,14 @@ describe("recipeServiceUrl", () => {
 
     expect(recipeServiceUrl("extract-link").toString()).toBe(
       "https://recipes.example/v1/extract-link",
+    );
+  });
+
+  it("replaces an explicitly configured nutrition endpoint", () => {
+    process.env.RECIPE_SERVICE_URL = "https://recipes.example/v1/nutrition/search";
+
+    expect(recipeServiceUrl("nutrition/foods/123456").toString()).toBe(
+      "https://recipes.example/v1/nutrition/foods/123456",
     );
   });
 });

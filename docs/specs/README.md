@@ -48,6 +48,7 @@ store issue state. See [CONTRIBUTING](../../CONTRIBUTING.md) for the full arc.
 | [discovery](recipes/discovery.md) | feature | Search and category-filter recipes from the home page | — |
 | [cookbook](recipes/cookbook.md) | feature | Saved, created, and create tabs on My Recipes | — |
 | [video-recipes](recipes/video-recipes.md) | feature | Cached video extraction, cover images, bookmarks, and opt-in Explore publishing | — |
+| [nutrition-lookup](recipes/nutrition-lookup.md) | feature | USDA nutrition search, food-record confirmation, and reusable user-specific ingredient mappings | 0003, 0009 |
 
 Feature specs live under `docs/specs/<domain>/`, grouped by the domain they
 describe. In this template repo the `items/` domain is a worked demonstration;

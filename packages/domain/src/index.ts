@@ -48,3 +48,16 @@ export {
   VIDEO_PLATFORM_HOSTS,
 } from "./video-url";
 export type { ParsedVideoUrl, VideoPlatform } from "./video-url";
+export {
+  findNutritionMatch,
+  findNutritionReference,
+  linkExistingNutrition,
+  normalizeIngredientName,
+  nutritionCandidateSchema,
+  nutritionCandidatesResponseSchema,
+  nutritionConfirmSchema,
+  nutritionFoodSchema,
+  nutritionSearchSchema,
+  saveNutritionSelection,
+  type NutritionFood,
+} from "./nutrition";
