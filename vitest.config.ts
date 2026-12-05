@@ -1,3 +1,6 @@
+// Vitest configuration for the repo-level tests in tests/. `pnpm test` runs
+// these, plus each package's own tests through Turborepo.
+
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 

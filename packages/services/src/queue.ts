@@ -13,10 +13,13 @@ export interface JobMessage {
   [key: string]: unknown;
 }
 
+// Base64 JSON, the format Azure Storage Queue messages are stored in.
 export function encodeJobMessage(msg: JobMessage): string {
   return Buffer.from(JSON.stringify(msg)).toString("base64");
 }
 
+// Parses a queue message back into a job. Throws if it is not valid JSON or
+// has no `type`.
 export function decodeJobMessage(text: string): JobMessage {
   const parsed = JSON.parse(Buffer.from(text, "base64").toString("utf8"));
   if (typeof parsed !== "object" || parsed === null) {
@@ -28,10 +31,13 @@ export function decodeJobMessage(text: string): JobMessage {
   return parsed as JobMessage;
 }
 
+// Client for the `jobs` queue (Azurite locally unless
+// AZURE_STORAGE_CONNECTION_STRING is set).
 export function queueClient(): QueueClient {
   return new QueueClient(CONNECTION_STRING, QUEUE_NAME);
 }
 
+// Puts one job on the queue for the worker, creating the queue if needed.
 export async function enqueue(type: string, payload: Record<string, unknown>): Promise<void> {
   const q = queueClient();
   await q.createIfNotExists();

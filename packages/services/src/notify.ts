@@ -8,6 +8,8 @@ import { Client } from "pg";
 
 const CHANNEL = "events";
 
+// Builds the JSON string sent with pg_notify when an entity reaches a new
+// stage.
 export function stagePayload(entityId: string, type: string): string {
   return JSON.stringify({ entityId, type, at: new Date().toISOString() });
 }
@@ -15,6 +17,8 @@ export function stagePayload(entityId: string, type: string): string {
 let listener: Client | null = null;
 type Handler = (n: { entityId: string; type: string; at: string }) => void;
 
+// Calls `handler` whenever a notification for `entityId` arrives. Opens the
+// shared LISTEN connection on first use. Returns an unsubscribe function.
 export async function onStage(entityId: string, handler: Handler): Promise<() => void> {
   if (!listener) {
     const url = process.env.DATABASE_URL ?? "postgresql://postgres:postgres@127.0.0.1:5433/postgres";
@@ -37,4 +41,6 @@ export async function onStage(entityId: string, handler: Handler): Promise<() =>
   return () => { callbacks.delete(cb); };
 }
 
+// Every active subscriber; the shared listener fans each notification out to
+// all of them.
 const callbacks = new Set<Handler>();

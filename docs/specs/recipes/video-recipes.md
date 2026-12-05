@@ -14,9 +14,11 @@ their account, and optionally share it with Explore.
   and public recipe reads.
 - `apps/web/components/RecipeCreator.tsx` — link-first submission, status
   polling, cover preview, and save/publish actions.
-- `apps/web/app/home/page.tsx`, `apps/web/app/my-recipes/page.tsx`, and
-  `apps/web/app/recipes/[id]/page.tsx` — published Explore cards, the
-  account's created-recipe list, publication controls, and recipe details.
+- `apps/web/components/explore/ExploreFeed.tsx`,
+  `apps/web/components/cookbook/Cookbook.tsx`, and
+  `apps/web/app/recipe/[id]/page.tsx` — published Explore cards, the
+  account's created-recipe list (Cookbook → Transcribed), publication controls,
+  and recipe details.
 - `apps/worker/src/index.ts` — idempotent extraction and cover storage jobs.
 - `packages/domain/src/` — URL/source validation, cache, ownership, bookmark,
   and publication queries.
@@ -78,8 +80,12 @@ their account, and optionally share it with Explore.
   spoken wording, notes, instructions, tips, transcript, OCR, and source
   metadata. Existing extraction validation and `summarize`-then-`generate`
   fallback remain in force.
-- A representative frame is extracted from the processed video using the
-  installed FFmpeg runtime. It is stored as a blob in the existing Azure Blob
+- The cover aims to show the finished dish, which cooking videos usually
+  show at the very start and the very end. Using the installed FFmpeg
+  runtime, one frame is taken 92% of the way through and one 10% in (at most
+  1 second in); the larger JPEG — the more detailed picture, not a fade or
+  title card — becomes the cover. If neither frame is usable, the middle of
+  the video is tried. Existing recipes keep their cover until regenerated. It is stored as a blob in the existing Azure Blob
   Storage/Azurite seam; PostgreSQL stores the blob key, never image bytes.
   Classroom AI is not treated as an image generator. If frame extraction or
   blob upload fails, or a stored image later becomes unavailable, recipe
@@ -95,15 +101,14 @@ their account, and optionally share it with Explore.
   link-based recipe; public Explore reads include only published recipes.
 - A generated recipe is stored once and can be bookmarked by multiple users.
   Bookmark writes are authenticated, owner-scoped, and idempotent. Removing a
-  bookmark does not delete the generated recipe. Existing demo recipes can
-  still be bookmarked through the same authenticated persistence API.
-- My Recipes Saved lists account bookmarks across demo and generated recipes.
-  Its Created list separately shows generated recipes owned by the account,
+  bookmark does not delete the generated recipe.
+- Cookbook → Saved lists the account's bookmarked recipes.
+  Its Transcribed list separately shows generated recipes owned by the account,
   with owner-only publication and link-regeneration controls. Generated recipe
   details preserve their complete extraction payload. Foreign and unknown
   private recipes return 404.
-- Explore merges published database recipes with a visibly separate demo
-  section, provides search/category filtering, and paginates database results.
+- Explore lists only published database recipes, provides search, and
+  paginates results.
   Cards use the stored cover image or the compact cover-unavailable state.
 - Every queue handler is idempotent. A transient failure leaves the source
   retryable. The worker leases each queue message for two minutes and renews
@@ -169,20 +174,19 @@ their account, and optionally share it with Explore.
   result without creating a duplicate source or recipe; if no replacement
   cover is available, preserve the existing cover reference.
 - Manually submit a public supported video link, observe queued progress,
-  verify the generated recipe and cover, bookmark it, refresh My Recipes, and
+  verify the generated recipe and cover, bookmark it, refresh the Cookbook, and
   publish it to Explore. Confirm no secrets are present in client responses.
 
 ## Constraints & decisions
 - Azure Blob Storage/Azurite is the only persistent cover-image storage;
   production requires `AZURE_STORAGE_CONNECTION_STRING` to point to a
   persistent Azure Storage account.
-- Cover images are selected from a bounded FFmpeg frame sample. No new paid
+- Cover images are selected from at most three FFmpeg frames (end, start,
+  then middle) by JPEG size; there is no image recognition. No new paid
   image-generation service or unsupported Classroom AI endpoint is used.
 - The existing Auth.js session is the only source of account identity.
 - Published recipes are a deliberate opt-in; generated recipes and uploads
   remain private unless an eligible owner publishes a link-based recipe.
-- Demo catalog entries remain available until database-backed Explore is
-  verified; they are labeled separately from published recipes.
 - Video extraction remains in the existing FastAPI/Panoscribe/Classroom AI
   service. The queue worker coordinates it so the web request is not held
   open for the extraction duration.

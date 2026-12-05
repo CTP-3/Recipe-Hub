@@ -1,3 +1,8 @@
+// POST /api/recipes/jobs and GET /api/recipes/jobs/:sourceId end to end:
+// links and uploads, dedup and reuse, guest access tokens, and safe error
+// messages. Runs on in-memory PGlite with the queue and video provider
+// mocked.
+
 import {
   afterEach,
   beforeAll,

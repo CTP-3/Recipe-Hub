@@ -12,6 +12,7 @@ const PORTS = {
   10000: "Azurite blobs", 10001: "Azurite queues", 10002: "Azurite tables",
 };
 
+// True if something is already listening on the port.
 function inUse(port) {
   return new Promise((done) => {
     const socket = createConnection({ port, host: "127.0.0.1" });
@@ -20,6 +21,8 @@ function inUse(port) {
   });
 }
 
+// True if the variable is set in the environment or in one of the given .env
+// files.
 function hasSetting(files, name) {
   if (process.env[name]) return true;
   return files.some((file) => {

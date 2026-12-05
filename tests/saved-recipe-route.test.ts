@@ -1,3 +1,7 @@
+// /api/recipes/saved and /api/recipes/saved/:id: auth checks, validation,
+// owner scoping (404 for others), and the error shape. Auth, domain and
+// services are mocked.
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({

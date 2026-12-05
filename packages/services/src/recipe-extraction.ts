@@ -1,5 +1,11 @@
+// HTTP client for the Python recipe-extraction service (services/recipe-
+// extraction). The worker calls it to turn a video link or an uploaded video
+// into recipe JSON. Errors come back as plain messages that are safe to show
+// users.
+
 import { Agent } from "undici";
 
+// The two endpoints the Python service exposes.
 type Endpoint = "extract" | "extract-link";
 
 const EXTRACTION_TIMEOUT_MS = 15 * 60 * 1_000;
@@ -14,6 +20,8 @@ const extractionAgent = new Agent({
   bodyTimeout: EXTRACTION_TIMEOUT_MS,
 });
 
+// POSTs to the extraction service with a 15-minute limit, turning timeouts
+// and connection failures into the friendly messages above.
 async function postToExtractionService(
   endpoint: Endpoint,
   init: RequestInit,
@@ -40,6 +48,9 @@ export const LINK_VIDEO_TOO_LARGE_MESSAGE =
 const UPLOAD_VIDEO_TOO_LARGE_MESSAGE =
   "Uploaded video exceeds the 25 MB limit. Choose a video no larger than 25 MB.";
 
+// Builds the full endpoint URL from RECIPE_SERVICE_URL (default
+// http://127.0.0.1:8001). Accepts a base URL with or without an /extract
+// suffix already on it.
 export function recipeServiceUrl(endpoint: Endpoint): URL {
   const serviceUrl = new URL(process.env.RECIPE_SERVICE_URL ?? "http://127.0.0.1:8001");
   const pathname = serviceUrl.pathname.replace(/\/+$/, "");
@@ -52,6 +63,8 @@ export function recipeServiceUrl(endpoint: Endpoint): URL {
   return serviceUrl;
 }
 
+// Turns the service's HTTP response into parsed JSON, or throws a readable
+// error (too large, the service's own detail message, or the HTTP status).
 async function readExtractionResponse(
   response: Response,
   tooLargeMessage: string,
@@ -84,6 +97,8 @@ async function readExtractionResponse(
   return body;
 }
 
+// Asks the service to download a video from `downloadUrl` and extract a
+// recipe. `description` is the post caption, used as extra context.
 export async function extractRecipeFromLink(
   downloadUrl: string,
   description: string,
@@ -95,6 +110,8 @@ export async function extractRecipeFromLink(
   return readExtractionResponse(response, LINK_VIDEO_TOO_LARGE_MESSAGE);
 }
 
+// Sends an uploaded video file to the service as multipart form data and
+// returns the extracted recipe JSON.
 export async function extractRecipeFromUpload(
   data: Uint8Array,
   filename: string,

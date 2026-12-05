@@ -1,3 +1,7 @@
+// POST /api/recipes/jobs/:sourceId/regenerate - the owner re-runs extraction
+// for one of their link recipes. The old recipe stays visible until the new
+// one is ready (or if regeneration fails).
+
 import { currentUserId } from "@project/auth";
 import {
   failVideoSource,
@@ -12,10 +16,14 @@ import {
   inspectVideoUrl,
 } from "../../../../../../lib/inspect-video";
 
+// Builds the standard { error: { code, message } } JSON response.
 function errorResponse(code: string, message: string, status: number) {
   return Response.json({ error: { code, message } }, { status });
 }
 
+// Requires sign-in, re-queues the owner's ready link job, re-inspects the
+// video for a fresh download URL, and enqueues it. 404 if the job is not
+// theirs.
 export async function POST(
   _request: Request,
   { params }: { params: Promise<{ sourceId: string }> },

@@ -1,4 +1,16 @@
-"""Recipe Hub video-to-recipe extraction service."""
+"""Recipe Hub video-to-recipe extraction service (FastAPI, port 8001).
+
+Pipeline for one video: save or download it into SHARED_DIR -> Panoscribe
+transcribes speech and reads on-screen text -> the Classroom AI model turns
+that evidence (plus the post caption) into recipe JSON -> the JSON is
+validated and mapped to the shape the web app stores. A cover frame is also
+grabbed with ffmpeg. Called by the Node worker through
+packages/services/src/recipe-extraction.ts.
+
+Settings come from services/recipe-extraction/.env: CLASSROOM_AI_URL,
+CLASSROOM_AI_KEY, and optionally PANOSCRIBE_URL, SHARED_DIR,
+PANOSCRIBE_SHARED_DIR.
+"""
 
 import json
 import logging
@@ -31,12 +43,18 @@ LINK_VIDEO_TOO_LARGE_DETAIL = (
 )
 
 def configured_shared_dir(value: Optional[str] = None) -> Path:
+    """Folder where videos are written so Panoscribe can read them; defaults to
+    ./shared-videos next to this file.
+    """
     if value:
         return Path(value)
     return Path(__file__).resolve().parent / "shared-videos"
 
 
 def configured_panoscribe_url(value: Optional[str] = None) -> str:
+    """Panoscribe base URL without a trailing slash; defaults to the local
+    Docker container on port 9000.
+    """
     return (value or "http://127.0.0.1:9000").rstrip("/")
 
 
@@ -149,10 +167,16 @@ class LinkExtractionRequest(BaseModel):
 
 @app.get("/health")
 def health():
+    """Liveness check."""
     return {"status": "ok", "service": "recipe-extraction"}
 
 
 def transcribe_with_panoscribe(path: Path) -> dict:
+    """Submits the video to Panoscribe and polls (up to 10 minutes) until it
+    finishes. Returns the spoken transcript plus de-duplicated on-screen
+    text with timestamps. Raises an HTTPException with a user-safe message
+    on failure.
+    """
     if path.parent.resolve() != SHARED_DIR.resolve():
         raise HTTPException(500, "Video must be stored in the shared directory.")
 
@@ -219,6 +243,10 @@ def transcribe_with_panoscribe(path: Path) -> dict:
 
 
 def validate_recipe(value: Any) -> Tuple[Optional[Dict[str, Any]], str]:
+    """Checks the model's JSON against the expected recipe fields. Returns
+    (recipe, 'valid') or (None, reason) so the caller can log why it was
+    rejected and try the next model.
+    """
     if not isinstance(value, dict):
         return None, "invalid_schema"
 
@@ -303,6 +331,10 @@ def unit_without_repeat(quantity: Any, unit: Optional[str]) -> Optional[str]:
 
 
 def map_recipe_to_legacy(recipe: Dict[str, Any]) -> Dict[str, Any]:
+    """Converts the model's compact recipe into the field names the web app
+    stores and renders (ingredients with name/quantity/unit, numbered
+    instructions, prep_time text, and so on).
+    """
     prep_minutes = recipe["prep_minutes"]
     cook_minutes = recipe["cook_minutes"]
     ingredients = [
@@ -343,6 +375,11 @@ def map_recipe_to_legacy(recipe: Dict[str, Any]) -> Dict[str, Any]:
 def generate_structured_recipe(
     client: OpenAI, evidence: str
 ) -> Tuple[str, Dict[str, Any], str]:
+    """Asks Classroom AI for a recipe, trying the 'summarize' model and then
+    'generate'. Returns (model used, recipe, finish reason). Raises 429 on
+    rate limit, 502 if the request fails or neither model returns valid
+    JSON.
+    """
     for model in RECIPE_MODELS:
         try:
             response = client.chat.completions.create(
@@ -411,6 +448,10 @@ def generate_structured_recipe(
 
 
 def extract_recipe(path: Path, description: str = "") -> dict:
+    """Runs the full pipeline on a saved video file: transcribe, generate the
+    recipe, grab a cover frame. Returns the JSON the worker expects (recipe,
+    transcript, ocr_candidates, model, cover_image).
+    """
     transcription = transcribe_with_panoscribe(path)
     transcript = transcription["transcript"]
     ocr_candidates = transcription["ocr_candidates"]
@@ -451,7 +492,55 @@ def extract_recipe(path: Path, description: str = "") -> dict:
     return result
 
 
+MIN_COVER_BYTES = 1_000
+MAX_COVER_BYTES = 5 * 1024 * 1024
+
+
+def _grab_frame(path: Path, seconds: float) -> Optional[bytes]:
+    """One JPEG frame at `seconds` (max 960px wide), or None if ffmpeg fails
+    for that timestamp or the image is implausibly small or large."""
+    try:
+        frame = subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-ss",
+                str(seconds),
+                "-i",
+                str(path),
+                "-frames:v",
+                "1",
+                "-vf",
+                "scale='min(960,iw)':-2",
+                "-q:v",
+                "4",
+                "-f",
+                "image2pipe",
+                "-vcodec",
+                "mjpeg",
+                "pipe:1",
+            ],
+            check=True,
+            capture_output=True,
+            timeout=15,
+        )
+    except subprocess.SubprocessError:
+        return None
+    data = frame.stdout
+    return data if MIN_COVER_BYTES <= len(data) <= MAX_COVER_BYTES else None
+
+
 def extract_cover_frame(path: Path) -> Optional[Dict[str, str]]:
+    """Picks a cover showing the finished dish. Cooking videos usually show
+    the plated result at the very start (the hook) and at the very end, so
+    one frame is grabbed near the end (92% through) and one near the start
+    (10%, at most 1 s in, skipping a black first frame). The larger JPEG wins:
+    a detailed food shot compresses less than a fade, title card or blank
+    frame. If neither works, the middle of the video is tried. Returns
+    { mime_type, data (base64) }, or None if ffmpeg is unavailable or every
+    attempt fails.
+    """
     try:
         probe = subprocess.run(
             [
@@ -473,37 +562,20 @@ def extract_cover_frame(path: Path) -> Optional[Dict[str, str]]:
         if not math.isfinite(duration) or duration <= 0:
             return None
 
-        for fraction in (0.85, 0.65, 0.45):
-            frame = subprocess.run(
-                [
-                    "ffmpeg",
-                    "-v",
-                    "error",
-                    "-ss",
-                    str(duration * fraction),
-                    "-i",
-                    str(path),
-                    "-frames:v",
-                    "1",
-                    "-vf",
-                    "scale='min(960,iw)':-2",
-                    "-q:v",
-                    "4",
-                    "-f",
-                    "image2pipe",
-                    "-vcodec",
-                    "mjpeg",
-                    "pipe:1",
-                ],
-                check=True,
-                capture_output=True,
-                timeout=15,
+        candidates = [
+            frame
+            for frame in (
+                _grab_frame(path, duration * 0.92),
+                _grab_frame(path, min(duration * 0.1, 1.0)),
             )
-            if 1_000 <= len(frame.stdout) <= 5 * 1024 * 1024:
-                return {
-                    "mime_type": "image/jpeg",
-                    "data": base64.b64encode(frame.stdout).decode("ascii"),
-                }
+            if frame
+        ]
+        best = max(candidates, key=len) if candidates else _grab_frame(path, duration * 0.5)
+        if best:
+            return {
+                "mime_type": "image/jpeg",
+                "data": base64.b64encode(best).decode("ascii"),
+            }
     except (
         OSError,
         ValueError,
@@ -514,6 +586,10 @@ def extract_cover_frame(path: Path) -> Optional[Dict[str, str]]:
 
 
 def download_video(download_url: str, path: Path) -> None:
+    """Streams a video from the download provider to `path`. Only accepts https
+    URLs on the provider's proxy host, refuses redirects and non-video
+    content, and stops at 250 MB.
+    """
     try:
         parsed = urlsplit(download_url)
         if (
@@ -561,6 +637,9 @@ def download_video(download_url: str, path: Path) -> None:
 
 
 async def save_uploaded_video(video: UploadFile) -> Path:
+    """Writes an uploaded video into SHARED_DIR under a random name (video
+    types only, max 25 MB). Deletes the partial file if anything fails.
+    """
     if not video.content_type or not video.content_type.startswith("video/"):
         raise HTTPException(400, "Only video uploads are supported.")
     suffix = Path(video.filename or "").suffix.lower()
@@ -589,6 +668,9 @@ async def save_uploaded_video(video: UploadFile) -> Path:
 
 @app.post("/extract")
 async def extract(video: UploadFile = File(...)):
+    """POST /extract: recipe from an uploaded video file. The temporary file is
+    always deleted.
+    """
     try:
         path = await save_uploaded_video(video)
         try:
@@ -601,6 +683,9 @@ async def extract(video: UploadFile = File(...)):
 
 @app.post("/extract-link")
 def extract_link(request: LinkExtractionRequest):
+    """POST /extract-link: recipe from a provider download URL, with the post
+    caption as extra context. The temporary file is always deleted.
+    """
     SHARED_DIR.mkdir(parents=True, exist_ok=True)
     path = SHARED_DIR / f"{uuid.uuid4().hex}.mp4"
     try:
@@ -612,6 +697,9 @@ def extract_link(request: LinkExtractionRequest):
 
 @app.post("/transcribe-panoscribe")
 async def transcribe_panoscribe(video: UploadFile = File(...)):
+    """POST /transcribe-panoscribe: debugging helper that only transcribes an
+    uploaded video, with no recipe generation.
+    """
     try:
         path = await save_uploaded_video(video)
         try:

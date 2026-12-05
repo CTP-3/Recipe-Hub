@@ -1,3 +1,10 @@
+// POST /api/recipes/jobs - starts recipe extraction. Accepts JSON { url } for
+// a video link or multipart form data with a `video` file. Reuses an existing
+// recipe when the caller may read one; otherwise creates a job and puts it on
+// the queue for the worker. Responds 202 while the job is queued, 200 when a
+// result is already available. Signed-out visitors get an access token to
+// poll with.
+
 import { currentUserId } from "@project/auth";
 import {
   createOrReuseVideoSource,
@@ -24,20 +31,26 @@ export const runtime = "nodejs";
 export const maxDuration = 30;
 
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+// Builds the standard { error: { code, message } } JSON response.
 function errorResponse(code: string, message: string, status: number) {
   return Response.json({ error: { code, message } }, { status });
 }
 
+// True for a non-null object.
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+// Reuses the guest's existing access token if it looks valid, otherwise
+// issues a new one.
 function priorAccessToken(value: unknown): string {
   return typeof value === "string" && /^[A-Za-z0-9_-]{32,64}$/.test(value)
     ? value
     : createVideoAccessToken();
 }
 
+// Shapes a job (and its recipe, if ready) into the JSON the browser polls.
+// Only includes the access token for guests.
 function sourceResponse(
   source: {
     id: string;
@@ -101,6 +114,8 @@ function sourceResponse(
   );
 }
 
+// Creator credit learned from a TikTok short-link redirect, used when the
+// provider has no creator info.
 function redirectAttribution(
   normalized: NormalizedVideoSource,
 ): VideoSourceAttribution {
@@ -116,6 +131,9 @@ function redirectAttribution(
   };
 }
 
+// Link flow: normalise the URL, reuse or create the job, then inspect the
+// video with the provider, store creator attribution, and enqueue the job
+// with the provider's download URL.
 async function submitLink(
   url: string,
   accessToken: string,
@@ -222,6 +240,8 @@ async function submitLink(
   }
 }
 
+// Upload flow: validate the file (video type, max 25 MB), dedupe by content
+// hash, store the file in blob storage, and enqueue the job.
 async function submitUpload(
   request: Request,
   accessToken: string,
@@ -309,6 +329,7 @@ async function submitUpload(
   }
 }
 
+// Picks the upload or link flow based on the request's content type.
 export async function POST(request: Request) {
   const userId = await currentUserId();
   const contentType = request.headers.get("content-type") ?? "";

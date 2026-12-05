@@ -8,8 +8,12 @@ declare global {
   var __prisma: PrismaClient | undefined;
 }
 
+// Address of the embedded Postgres that `pnpm dev` starts (apps/db-server).
 export const LOCAL_DEV_URL = "postgresql://postgres:postgres@127.0.0.1:5433/postgres";
 
+// Builds a Prisma client for the current environment: PGlite when
+// PGLITE_DATA_DIR is set (tests), otherwise a pg pool pointed at DATABASE_URL
+// or the local dev database.
 async function makeClient(): Promise<PrismaClient> {
   if (process.env.PGLITE_DATA_DIR) {
     // Test door: embedded engine, no server.

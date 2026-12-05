@@ -1,3 +1,9 @@
+// Background worker. Polls the Azure Storage queue (Azurite locally) for
+// `recipe.extraction` jobs, sends each video to the Python extraction
+// service, stores the cover image in blob storage, and saves the recipe. Long
+// jobs keep their queue lease and database heartbeat alive; on Ctrl+C the
+// current job goes back to the queue.
+
 import {
   completeFromGuestExtraction,
   completeVideoSource,
@@ -23,29 +29,43 @@ import {
 import { log } from "@project/log";
 import { runExtractionWithRetry } from "./extraction-retry";
 
+// How often to check an empty queue.
 const POLL_MS = 2_000;
 // A message is leased briefly and renewed while its job runs, so a job whose
 // worker died becomes visible again within LEASE_SECONDS.
 const LEASE_SECONDS = 120;
+// How often a running job renews its lease and touches its database row.
 const HEARTBEAT_MS = 30_000;
+// A message delivered more times than this is treated as interrupted and
+// failed.
 const MAX_DELIVERIES = 3;
+// How often to fail jobs that no worker will ever finish.
 const SWEEP_MS = 60_000;
 const ERROR_BACKOFF_MS = 5_000;
 const MAX_VIDEO_BYTES = 25 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
+// True for a plain object (not null, not an array).
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+// The job currently being processed, so heartbeats and shutdown know what to
+// touch.
 let activeSourceId: string | null = null;
 
+// Takes ownership of a job. A redelivered message may also take over a job
+// whose previous worker stopped sending heartbeats.
 async function claim(sourceId: string, deliveries: number): Promise<boolean> {
   if ((await markVideoSourceProcessing(sourceId)).count > 0) return true;
   if (deliveries <= 1) return false;
   return (await reclaimVideoSource(sourceId, 2 * HEARTBEAT_MS)).count > 0;
 }
 
+// Runs one extraction job end to end: claim it, reuse an earlier guest result
+// if one exists, otherwise call the extraction service, upload the cover
+// image, and save the recipe. Any error marks the job failed with a readable
+// message.
 async function processRecipeExtraction(
   message: JobMessage,
   deliveries: number,
@@ -164,6 +184,7 @@ async function processRecipeExtraction(
   }
 }
 
+// Routes a queue message to its handler by type.
 async function handle(message: JobMessage, deliveries: number): Promise<void> {
   if (message.type === "recipe.extraction") {
     await processRecipeExtraction(message, deliveries);
@@ -172,6 +193,7 @@ async function handle(message: JobMessage, deliveries: number): Promise<void> {
   log.warn({ type: message.type }, "worker received an unsupported job type");
 }
 
+// The fields we use from an Azure queue message.
 type ReceivedMessage = {
   messageId: string;
   popReceipt: string;
@@ -179,13 +201,19 @@ type ReceivedMessage = {
   dequeueCount: number;
 };
 
+// Set once shutdown starts, so no new work begins and no failure is recorded
+// for a job we are handing back.
 let stopping = false;
 let releaseActiveMessage: (() => Promise<void>) | null = null;
 
+// Promise-based sleep.
 function pause(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// Handles one queue message: keeps its lease alive while the job runs, then
+// deletes it. If saving the result throws, the message stays on the queue to
+// be retried.
 async function processMessage(
   queue: ReturnType<typeof queueClient>,
   message: ReceivedMessage,
@@ -243,6 +271,8 @@ async function processMessage(
   }
 }
 
+// Graceful shutdown: return the in-progress job to the queue (waiting at most
+// 3 seconds), then exit.
 async function stop(): Promise<void> {
   if (stopping) return;
   stopping = true;
@@ -263,6 +293,9 @@ async function stop(): Promise<void> {
   process.exit(0);
 }
 
+// Main loop: create the queue if needed, take one message at a time, and
+// sweep stale jobs when the queue is empty. Connection errors are logged and
+// retried after a short pause.
 async function main() {
   process.on("SIGINT", () => void stop());
   process.on("SIGTERM", () => void stop());

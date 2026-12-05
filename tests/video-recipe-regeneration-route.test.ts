@@ -1,3 +1,7 @@
+// POST /api/recipes/jobs/:sourceId/regenerate: only the owner can regenerate;
+// the job is re-queued with a fresh download URL. Auth, domain and services
+// are mocked.
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({

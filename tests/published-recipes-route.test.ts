@@ -1,3 +1,6 @@
+// GET /api/recipes/published: pagination, the limit check, and the fields
+// exposed on each card. Auth, domain and services are mocked.
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({

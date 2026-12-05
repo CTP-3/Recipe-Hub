@@ -7,6 +7,7 @@ const CONNECTION_STRING = process.env.AZURE_STORAGE_CONNECTION_STRING ?? "UseDev
 const CONTAINER = "attachments";
 export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024; // 5 MB
 
+// True when blob storage answers and the attachments container exists.
 export async function storageAvailable(): Promise<boolean> {
   try {
     const client = BlobServiceClient.fromConnectionString(CONNECTION_STRING);
@@ -28,6 +29,8 @@ export function safeBlobName(itemId: string, filename: string): string {
   return `${itemId}/${safe}`;
 }
 
+// Uploads bytes to the attachments container (creating it if needed) and
+// returns the blob name to store in the database.
 export async function uploadAttachment(
   itemId: string,
   filename: string,
@@ -44,6 +47,8 @@ export async function uploadAttachment(
   return blobName;
 }
 
+// Downloads a blob. Returns null when it does not exist; other storage errors
+// are logged and rethrown.
 export async function downloadAttachment(
   blobName: string
 ): Promise<{ data: Uint8Array; contentType: string } | null> {
@@ -63,6 +68,7 @@ export async function downloadAttachment(
   }
 }
 
+// Recognises the Azure SDK's various 'not found' error shapes.
 function isStorageNotFound(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   const statusCode = "statusCode" in error ? error.statusCode : undefined;
@@ -74,12 +80,14 @@ function isStorageNotFound(error: unknown): boolean {
   );
 }
 
+// Deletes a blob; does nothing if it is already gone.
 export async function deleteAttachment(blobName: string): Promise<void> {
   const client = BlobServiceClient.fromConnectionString(CONNECTION_STRING);
   const blockBlob = client.getContainerClient(CONTAINER).getBlockBlobClient(blobName);
   await blockBlob.deleteIfExists();
 }
 
+// Reads a Node stream fully into one Buffer.
 async function streamToBuffer(stream: NodeJS.ReadableStream): Promise<Buffer> {
   const chunks: Buffer[] = [];
   for await (const chunk of stream) chunks.push(Buffer.from(chunk));

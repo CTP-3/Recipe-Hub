@@ -1,0 +1,114 @@
+---
+type: feature
+---
+# Recipe Hub is a mobile-first app with a bottom navigation bar
+
+## Why
+Most people find recipes on their phone, often straight from TikTok. A
+phone-shaped layout with thumb-reachable navigation, and an installable app
+that appears in the share sheet, makes turning a video into a recipe a
+two-tap job.
+
+## Where it lives
+- `apps/web/app/layout.tsx` — fonts, theme metadata, phone-width shell.
+- `apps/web/app/globals.css` — design tokens (colours, fonts, shadows),
+  focus ring, reduced-motion rules.
+- `apps/web/components/BottomNav.tsx` — the four-tab bottom navigation.
+- `apps/web/components/icons.tsx`, `apps/web/components/illustrations.tsx` —
+  original line icons and empty-state illustrations.
+- `apps/web/app/manifest.ts`, `apps/web/app/icons/[size]/route.tsx` — PWA
+  manifest, share target and generated PNG icons.
+- `apps/web/app/page.tsx`, `apps/web/app/home/page.tsx`,
+  `apps/web/app/upload/page.tsx`, `apps/web/app/my-recipes/page.tsx` —
+  redirects from older URLs.
+- `apps/web/lib/session.ts` — reading the signed-in user without failing when
+  auth is not configured.
+
+## Behavior
+- Every page renders inside a single column at most 390px wide (a 390x844
+  phone frame), centred on the cream page on wider screens. Screens have
+  20px side padding and content starts 56px from the top.
+- A fixed bottom navigation (surface background, 1.5px `#E2DAC0` top
+  border, padding 12px 22px 24px plus the bottom safe area) has four 64px
+  items, evenly spaced: Explore (`/`, home icon), Cookbook (`/cookbook`,
+  open-book icon), Create (`/create`) and Account (`/account`, person icon),
+  each with an 11px bold label under the icon. The active item is emerald
+  with a 52x30 `#DDE5D0` pill behind its icon and `aria-current="page"`;
+  inactive items are `#546357`. Create is a 56px emerald circle with a white
+  plus, raised 26px above the bar, labelled "Create" in emerald.
+  `/my-recipes/saved/:id` highlights Cookbook.
+- Recipe pages (`/recipe/:id`) have no bottom navigation; they have their
+  own Save bar (see [cookbook.md](../recipes/cookbook.md)).
+- The navigation and page content respect the device safe areas
+  (`env(safe-area-inset-bottom)` / `-top`); page content is padded so the
+  navigation or Save bar never covers it.
+- Headings and recipe names use Fraunces 600/700; everything else uses
+  Nunito 400/600/700. Both are self-hosted by `next/font` at build time.
+- Colours are CSS variables from named tokens: cream `#F7F3E8` (background),
+  surface `#FFFDF6`, card border `#E2DAC0`, input border `#CFC8AE`, row
+  divider `#EFE8D2`, text `#17372A`, secondary text `#546357`, emerald
+  `#0B6B3A`, sage `#9CAF88`, sage-light `#DDE5D0`, chip `#E3EAD7`,
+  terracotta `#C4693D` (fills only), terracotta text `#A44E26`, segmented
+  track `#E8E3D0`, and pastels blush `#F3D6CE`, mint `#D8E6CC`, sand
+  `#E8DFCB` and sky `#D6E3EA`.
+- Icons are 2px line icons with round caps and joins (Lucide shapes). Dish
+  art and ingredient icons are the design's original SVGs
+  (`components/illustrations.tsx`).
+- Interactive controls are at least 44px tall or wide, keyboard focus shows a
+  3px emerald outline, a "Skip to content" link is the first focusable
+  element, and animations and transitions are effectively disabled under
+  `prefers-reduced-motion: reduce`.
+- Old URLs redirect: `/explore` and `/home` → `/`; `/recipes/:id` →
+  `/recipe/:id`; `/upload` → `/create`;
+  `/my-recipes` → `/cookbook`, `?tab=created` → `/cookbook?tab=transcriptions`,
+  `?tab=create` → `/create`, other query params carried over.
+- The app is an installable PWA. `/manifest.webmanifest` names it "Recipe
+  Hub", starts at `/`, displays standalone, uses the emerald theme colour
+  `#0B6B3A` and background `#F7F3E8`, and lists 192px, 512px and maskable 512px PNG
+  icons served from `/icons/192`, `/icons/512` and `/icons/maskable-512`
+  (`/icons/180` is the Apple touch icon; other sizes return 404).
+- The manifest's `share_target` sends shared `title`, `text` and `url` to
+  `/create` with GET, so on Android an installed Recipe Hub appears in the
+  share sheet. What `/create` does with them is in
+  [share-link-create.md](../recipes/share-link-create.md).
+
+## Examples
+
+| State / input | Behavior |
+|---|---|
+| Open `/` | Explore, highlighted in the nav. |
+| Open `/recipes/abc` | Redirects to `/recipe/abc`, which has no bottom nav. |
+| Open `/my-recipes?tab=create&resumeSave=1` | Redirects to `/create?resumeSave=1`. |
+| Desktop browser 1440px wide | The app is a centred 390px column. |
+| Keyboard Tab from page load | "Skip to content" appears first, then the page, then the bottom nav. |
+| `GET /icons/99` | 404. |
+| Install on Android Chrome over HTTPS, share a TikTok | Recipe Hub is listed in the share sheet; choosing it opens `/create` with the shared text. |
+
+## Verify
+- `pnpm test`, `pnpm typecheck`, `pnpm build`.
+- `curl -s localhost:3000/manifest.webmanifest` shows the name, colours,
+  icons and `share_target`; `curl -I localhost:3000/icons/512` returns
+  `image/png`.
+- In Chrome DevTools at 390×844, visit each tab: the active tab is
+  highlighted and no content hides behind the nav. Repeat with "Emulate CSS
+  prefers-reduced-motion: reduce" and confirm nothing animates.
+- Keyboard-only pass: every control is reachable and shows a focus ring.
+- DevTools → Application → Manifest shows no installability errors.
+
+## Constraints & decisions
+- No service worker and no offline mode: current Chrome installs a PWA
+  without one, and a caching worker would risk serving stale recipe and auth
+  pages. Offline support would be a separate decision.
+- Icons are generated by `next/og` so there are no binary image files to keep
+  in sync with the palette.
+- The top navigation bar was removed; sign-in and sign-out live on the
+  Account tab (see [sign-in.md](../auth/sign-in.md)).
+- iOS Safari does not support Web Share Target; iOS users use a Shortcut that
+  opens `/create?url=…` (see `apps/web/README.md`).
+
+## Out of scope
+- Tab content: [discovery.md](../recipes/discovery.md),
+  [cookbook.md](../recipes/cookbook.md),
+  [share-link-create.md](../recipes/share-link-create.md),
+  [sign-in.md](../auth/sign-in.md).
+- Native apps and push notifications do not exist.

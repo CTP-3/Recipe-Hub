@@ -1,3 +1,7 @@
+// Video recipe domain logic: URL normalisation and dedup identities, read
+// rules for users and guests, publishing, bookmarking, and completing or
+// failing jobs. Runs against an in-memory PGlite database.
+
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 type VideoRecipeDomain = typeof import("@project/domain");

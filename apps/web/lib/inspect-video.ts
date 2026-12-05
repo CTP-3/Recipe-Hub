@@ -1,3 +1,8 @@
+// Server-side helpers that talk to the social-media video download provider
+// (RapidAPI, key SMVD_RAPIDAPI_KEY) and to TikTok/YouTube oEmbed. They find a
+// downloadable video file for a link and work out who posted it. Used by the
+// jobs API routes and the attribution backfill script.
+
 import {
   normalizeVideoUrl,
   parseVideoUrl,
@@ -5,12 +10,16 @@ import {
   type VideoSourceAttribution,
 } from "@project/domain";
 
+// The video download provider on RapidAPI.
 const RAPIDAPI_HOST = "social-media-video-downloader.p.rapidapi.com";
 // Same limits as the extraction service.
 const MAX_LINK_VIDEO_BYTES = 250 * 1024 * 1024;
 const MAX_CAPTION_LENGTH = 10_000;
 const RAPIDAPI_BASE_URL = `https://${RAPIDAPI_HOST}`;
 
+// Picks the best downloadable rendition from the provider's response: must
+// have audio, come from the provider's proxy host, and preferably be under
+// 250 MB. Returns its URL and the post caption, or null.
 export function getDownloadableVideo(result: unknown): {
   url: string;
   description: string;
@@ -69,10 +78,12 @@ function videoCaption(result: object): string | null {
   return caption ? caption.trim().slice(0, MAX_CAPTION_LENGTH) : null;
 }
 
+// Builds the standard { error: { code, message } } JSON response.
 function errorResponse(code: string, message: string, status: number) {
   return Response.json({ error: { code, message } }, { status });
 }
 
+// Builds the provider endpoint URL for this platform's 'post details' call.
 function upstreamUrl(
   videoUrl: URL,
   platform: "youtube" | "tiktok" | "instagram",
@@ -95,6 +106,9 @@ function upstreamUrl(
   return endpoint;
 }
 
+// Asks the provider about a canonical video URL and returns a Response: {
+// platform, result } on success, or a safe error (not configured, rate
+// limited, video not found, provider down).
 export async function inspectVideoUrl(input: string): Promise<Response> {
   const parsed = parseVideoUrl(input);
   if (!parsed || parsed.requiresResolution || !parsed.videoId) {
@@ -147,10 +161,12 @@ export async function inspectVideoUrl(input: string): Promise<Response> {
   return Response.json({ platform, result });
 }
 
+// True for a plain object (not null, not an array).
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+// The first non-empty string among the given keys.
 function firstString(
   record: Record<string, unknown>,
   keys: string[],
@@ -162,6 +178,8 @@ function firstString(
   return null;
 }
 
+// Accepts a creator profile URL only if it is a plain https profile page on
+// the same platform.
 function creatorProfileUrl(
   value: string | null,
   platform: "youtube" | "tiktok" | "instagram",
@@ -194,6 +212,8 @@ function creatorProfileUrl(
   }
 }
 
+// Digs the creator's username, display name and profile link out of oEmbed or
+// provider responses, whose shapes differ by platform.
 function creatorFromProvider(
   input: unknown,
   platform: "youtube" | "tiktok" | "instagram",
@@ -301,6 +321,7 @@ function creatorFromProvider(
   };
 }
 
+// Fetches public oEmbed info (author name and URL) from TikTok or YouTube.
 async function fetchOembedMetadata(
   platform: "youtube" | "tiktok",
   canonicalUrl: string,
@@ -323,6 +344,9 @@ async function fetchOembedMetadata(
   return response.json();
 }
 
+// Works out who posted a video, combining oEmbed (TikTok/YouTube) with any
+// provider response already fetched. Returns attribution for
+// updateVideoSourceAttribution.
 export async function fetchSourceCreatorMetadata(
   inputUrl: string,
   providerResult?: unknown,

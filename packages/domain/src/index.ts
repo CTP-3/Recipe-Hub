@@ -1,3 +1,14 @@
+// Public entry point for @project/domain: validation and owner-scoped
+// database queries for saved recipes, video recipe jobs, and video URL
+// parsing. The web app and worker import from here.
+
+export {
+  boardNameSchema,
+  createBoardForUser,
+  deleteBoardForUser,
+  listBoardsForUser,
+  moveSavedRecipeToBoard,
+} from "./boards";
 export {
   deleteSavedRecipeForUser,
   getSavedRecipeForUser,
@@ -7,7 +18,6 @@ export {
   type SavedRecipePayload,
 } from "./saved-recipes";
 export {
-  bookmarkDemoRecipe,
   completeFromGuestExtraction,
   completeVideoSource,
   createOrReuseVideoSource,

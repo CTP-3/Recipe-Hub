@@ -1,16 +1,23 @@
+// /api/recipes/saved - the signed-in user's bookmarks. GET lists them; POST
+// saves one, either an existing generated recipe ({ generatedRecipeId }) or a
+// full recipe payload.
+
 import { currentUserId } from "@project/auth";
 import {
-  bookmarkDemoRecipe,
   listSavedRecipesForUser,
   saveGeneratedRecipeForUser,
   saveRecipeForUser,
   savedRecipePayloadSchema,
 } from "@project/domain";
+import { totalMinutes } from "../../../../lib/recipe-minutes";
 
+// Builds the standard { error: { code, message } } JSON response.
 function errorResponse(code: string, message: string, status: number) {
   return Response.json({ error: { code, message } }, { status });
 }
 
+// Lists the user's bookmarks, merged with their generated recipe and
+// attribution, for the Saved tab.
 export async function GET() {
   const userId = await currentUserId();
   if (!userId) {
@@ -47,6 +54,7 @@ export async function GET() {
           title: saved.title,
           sourceVideo: saved.sourceVideo,
           createdAt: saved.createdAt,
+          boardId: saved.boardId,
           recipeId:
             saved.generatedRecipe?.id ??
             (recipe &&
@@ -58,6 +66,7 @@ export async function GET() {
               : null),
           image,
           category,
+          totalMinutes: totalMinutes(recipe),
           sourcePlatform:
             saved.generatedRecipe?.videoSource.sourcePlatform ?? null,
           sourceVideoUrl:
@@ -77,6 +86,8 @@ export async function GET() {
   }
 }
 
+// Saves a bookmark. Saving the same recipe twice returns the existing
+// bookmark.
 export async function POST(request: Request) {
   const userId = await currentUserId();
   if (!userId) {
@@ -121,30 +132,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const savedRecipe = parsed.data.recipe.image
-      ? await bookmarkDemoRecipe(userId, {
-          id:
-            parsed.data.recipe.id ??
-            `saved-${parsed.data.recipe.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
-          title: parsed.data.recipe.title,
-          description: parsed.data.recipe.description ?? "",
-          image: parsed.data.recipe.image,
-          category: parsed.data.recipe.category,
-          time: parsed.data.recipe.time,
-          servings:
-            typeof parsed.data.recipe.servings === "number"
-              ? parsed.data.recipe.servings
-              : undefined,
-          ingredients: parsed.data.recipe.ingredients.map((ingredient) =>
-            typeof ingredient === "string"
-              ? ingredient
-              : ingredient.name ?? ingredient.item ?? "",
-          ),
-          instructions: parsed.data.recipe.instructions.map((step) =>
-            typeof step === "string" ? step : step.instruction,
-          ),
-        })
-      : await saveRecipeForUser(userId, parsed.data);
+    const savedRecipe = await saveRecipeForUser(userId, parsed.data);
     return Response.json({ savedRecipe }, { status: 201 });
   } catch (error) {
     console.error("Unable to save recipe:", error);

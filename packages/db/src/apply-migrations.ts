@@ -5,6 +5,8 @@ import { log } from "@project/log";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
+// The two calls we need from a database driver; both PGlite and pg provide
+// them.
 interface Sql {
   exec(sql: string): Promise<void>;
   query(sql: string, params?: unknown[]): Promise<{ rows: unknown[] }>;
@@ -12,6 +14,8 @@ interface Sql {
 
 const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "prisma", "migrations");
 
+// Runs every .sql file in prisma/migrations that is not yet listed in the
+// _migrations table, oldest first, and records each one after it runs.
 export async function applyMigrations(sql: Sql, info = (msg: string) => {}) {
   // Ensure migrations table exists.
   await sql.exec(`

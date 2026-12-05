@@ -1,3 +1,6 @@
+// recipeServiceUrl builds the right endpoint URL from different
+// RECIPE_SERVICE_URL values.
+
 import { afterEach, describe, expect, it } from "vitest";
 import { recipeServiceUrl } from "../apps/web/app/api/recipes/service-url";
 

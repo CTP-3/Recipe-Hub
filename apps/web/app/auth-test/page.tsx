@@ -1,8 +1,13 @@
+// Development-only page (/auth-test) for checking Google sign-in: shows which
+// auth settings are missing and the current session. Returns 404 outside
+// development and is not linked from the navbar.
+
 import { auth, signIn, signOut } from "@project/auth";
 import { notFound } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
+// 404 unless NODE_ENV is development.
 export default async function AuthTestPage() {
   if (process.env.NODE_ENV !== "development") notFound();
 
@@ -15,7 +20,7 @@ export default async function AuthTestPage() {
   const session = isConfigured ? await auth() : null;
 
   return (
-    <main className="space-y-8">
+    <div className="space-y-8 px-5 pt-6">
       <header className="space-y-2">
         <p className="text-sm font-semibold uppercase tracking-wide text-emerald-800">
           Local development tool
@@ -87,6 +92,6 @@ export default async function AuthTestPage() {
           </div>
         )}
       </section>
-    </main>
+    </div>
   );
 }

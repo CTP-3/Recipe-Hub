@@ -1,3 +1,9 @@
+// Video recipe jobs. A VideoSource row is one video (a link or an upload)
+// moving through QUEUED -> PROCESSING -> READY or FAILED; when ready it has
+// one GeneratedRecipe. This file decides who may read or reuse a job,
+// deduplicates the same video, and records results from the worker. Signed-
+// out visitors are identified by a random access token, whose hash is stored.
+
 import { createHash, randomBytes } from "node:crypto";
 import { Prisma, prisma } from "@project/db";
 import {
@@ -16,6 +22,7 @@ export const QUEUED_STALE_MS = 30 * 60 * 1_000;
 export const INTERRUPTED_MESSAGE =
   "Recipe extraction was interrupted. Retry the extraction.";
 
+// A validated, canonical video link ready to be stored.
 export type NormalizedVideoSource = {
   sourceType: "LINK";
   platform: "youtube" | "tiktok" | "instagram";
@@ -28,14 +35,18 @@ export type NormalizedVideoSource = {
   resolvedCreatorUsername: string | null;
 };
 
+// SHA-256 of a string; used for dedup keys and token hashes.
 function hashSource(identity: string): string {
   return createHash("sha256").update(identity).digest("hex");
 }
 
+// Dedup key for a private copy of a video that belongs to one user.
 function userScopedSourceHash(sourceHash: string, userId: string): string {
   return hashSource(`private-link\n${userId}\n${sourceHash}`);
 }
 
+// Dedup key for a private copy: per user when signed in, per access token for
+// guests.
 function privateSourceHash(input: VideoSourceInput): string {
   return input.requestedById !== null
     ? userScopedSourceHash(input.sourceHash, input.requestedById)
@@ -44,6 +55,8 @@ function privateSourceHash(input: VideoSourceInput): string {
       );
 }
 
+// True for Prisma's unique-constraint error (P2002), meaning another request
+// created the same row first.
 function isUniqueConstraintError(
   error: unknown,
 ): error is { code: "P2002" } {
@@ -55,6 +68,8 @@ function isUniqueConstraintError(
   );
 }
 
+// Creates a new job row, or returns the existing one if another request
+// created it at the same moment. `created` says which happened.
 async function findOrCreateVideoSource(
   input: VideoSourceInput,
   sourceHash: string,
@@ -88,6 +103,8 @@ async function findOrCreateVideoSource(
   }
 }
 
+// True when a job has gone too long without progress and nobody is working on
+// it.
 function isStale(source: { status: string; statusUpdatedAt: Date }): boolean {
   const age = Date.now() - source.statusUpdatedAt.getTime();
   return (
@@ -96,6 +113,10 @@ function isStale(source: { status: string; statusUpdatedAt: Date }): boolean {
   );
 }
 
+// Decides whether the requester may use an existing job. Returns null if they
+// may not read it. Ready or still-running jobs are returned as-is; failed or
+// stale jobs are reset to QUEUED (shouldQueue tells the caller to enqueue
+// it).
 async function reuseVideoSource(
   existing: VideoSourceWithRecipe,
   input: VideoSourceInput,
@@ -136,6 +157,8 @@ async function reuseVideoSource(
   return { source, shouldQueue: reset.count === 1 };
 }
 
+// A finished, published recipe for the same link video, if someone already
+// made one.
 async function findPublicVideoRecipe(input: VideoSourceInput) {
   if (
     input.sourceType !== "LINK" ||
@@ -156,6 +179,8 @@ async function findPublicVideoRecipe(input: VideoSourceInput) {
   });
 }
 
+// Follows a TikTok short link (up to 5 redirects, TikTok hosts only) to the
+// full video URL.
 async function resolveTikTokShortUrl(input: URL): Promise<URL> {
   let current = input;
   for (let redirects = 0; redirects < 5; redirects += 1) {
@@ -197,6 +222,9 @@ async function resolveTikTokShortUrl(input: URL): Promise<URL> {
   throw new Error("The short video URL has too many redirects.");
 }
 
+// Validates a pasted video link, resolves TikTok short links, and returns its
+// canonical form and dedup hash. Throws a user-facing message if the link is
+// not supported.
 export async function normalizeVideoUrl(input: string): Promise<NormalizedVideoSource> {
   if (!input.trim() || input.length > MAX_URL_LENGTH) {
     throw new Error("Provide a supported video URL.");
@@ -234,18 +262,23 @@ export async function normalizeVideoUrl(input: string): Promise<NormalizedVideoS
   };
 }
 
+// Dedup key for an uploaded file, based on its bytes.
 export function hashUploadedVideo(data: Uint8Array): string {
   return hashSource(`upload\n${createHash("sha256").update(data).digest("hex")}`);
 }
 
+// Random token handed to signed-out visitors so they can poll their own job.
 export function createVideoAccessToken(): string {
   return randomBytes(32).toString("base64url");
 }
 
+// Only this hash of an access token is stored in the database.
 export function hashVideoAccessToken(token: string): string {
   return hashSource(`access\n${token}`);
 }
 
+// Everything needed to create or look up a job. requestedById is null for
+// signed-out visitors, who are identified by accessToken.
 type VideoSourceInput = {
   sourceType: "LINK" | "UPLOAD";
   platform?: string | null;
@@ -260,6 +293,7 @@ type VideoSourceInput = {
   accessToken: string;
 };
 
+// Who posted the original video, shown on the recipe for credit.
 export type VideoSourceAttribution = {
   sourcePlatform: string;
   sourceVideoUrl: string;
@@ -273,6 +307,7 @@ type VideoSourceWithRecipe = Prisma.VideoSourceGetPayload<{
   include: { generatedRecipe: true };
 }>;
 
+// Fills the attribution columns from whichever URL fields are available.
 function sourceIdentity(input: VideoSourceInput) {
   return {
     sourcePlatform: input.sourcePlatform ?? input.platform ?? null,
@@ -281,6 +316,8 @@ function sourceIdentity(input: VideoSourceInput) {
   };
 }
 
+// Accepts a creator profile URL only if it is a plain https profile page on
+// the same platform; otherwise null.
 function validCreatorProfileUrl(
   value: string | null | undefined,
   platform: VideoPlatform,
@@ -313,6 +350,9 @@ function validCreatorProfileUrl(
   }
 }
 
+// Fills in missing creator attribution for a link job. Only empty columns are
+// written, and only when the attribution matches the stored video. Runs in
+// one transaction.
 export async function updateVideoSourceAttribution(
   sourceId: string,
   attribution: VideoSourceAttribution,
@@ -400,6 +440,8 @@ export async function updateVideoSourceAttribution(
   });
 }
 
+// Pages through TikTok jobs that still lack creator details; used by
+// scripts/backfill-tiktok-attribution.ts.
 export async function listTikTokSourcesMissingAttribution(
   afterId?: string,
   limit = 50,
@@ -532,6 +574,9 @@ export async function completeFromGuestExtraction(sourceId: string) {
   });
 }
 
+// Entry point when someone submits a video. Returns an existing recipe they
+// can already read, otherwise finds or creates a job. shouldQueue is true
+// only when the caller must enqueue work for the worker.
 export async function createOrReuseVideoSource(input: VideoSourceInput) {
   const readable = await findReadableRecipe(input);
   if (readable) return { source: readable, shouldQueue: false };
@@ -542,6 +587,9 @@ export async function createOrReuseVideoSource(input: VideoSourceInput) {
   return copied ? { source: copied, shouldQueue: false } : result;
 }
 
+// Finds or creates the job row. Tries the shared row for this video first; if
+// the requester may not use it, falls back to a private per-user (or per-
+// guest) row so private recipes are never leaked.
 async function resolveVideoSource(input: VideoSourceInput) {
   const existing = await prisma.videoSource.findUnique({
     where: { sourceHash: input.sourceHash },
@@ -586,6 +634,8 @@ async function resolveVideoSource(input: VideoSourceInput) {
   throw new Error("Video recipe not found.");
 }
 
+// Records where an uploaded video was stored in blob storage, while the job
+// is still queued.
 export async function setVideoUploadBlob(sourceId: string, uploadBlobKey: string) {
   return prisma.videoSource.update({
     where: { id: sourceId, status: "QUEUED" },
@@ -593,6 +643,8 @@ export async function setVideoUploadBlob(sourceId: string, uploadBlobKey: string
   });
 }
 
+// Worker claims a queued job. Matching on status means only one worker can
+// win.
 export async function markVideoSourceProcessing(sourceId: string) {
   return prisma.videoSource.updateMany({
     where: { id: sourceId, status: "QUEUED" },
@@ -616,6 +668,8 @@ export async function reclaimVideoSource(sourceId: string, idleMs: number) {
   });
 }
 
+// Heartbeat: the worker calls this while working so the job is not treated as
+// stale.
 export async function touchVideoSource(sourceId: string) {
   return prisma.videoSource.updateMany({
     where: { id: sourceId, status: "PROCESSING" },
@@ -653,6 +707,7 @@ export async function failStaleVideoSources(): Promise<number> {
   return stale.length;
 }
 
+// What the worker hands back after extraction succeeds.
 export type GeneratedRecipeExtraction = {
   recipe: unknown;
   transcript?: string;
@@ -661,10 +716,13 @@ export type GeneratedRecipeExtraction = {
   coverImageKey?: string | null;
 };
 
+// True for a plain object (not null, not an array).
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+// Stores the extracted recipe and marks the job READY in one transaction. Re-
+// running replaces the recipe (used by regeneration).
 export async function completeVideoSource(
   sourceId: string,
   result: GeneratedRecipeExtraction,
@@ -721,6 +779,9 @@ export async function completeVideoSource(
   });
 }
 
+// Records an error for a job. If a recipe already exists (a regeneration
+// failed), the job goes back to READY so the old recipe stays usable;
+// otherwise it becomes FAILED.
 export async function failVideoSource(sourceId: string, message: string) {
   const data = {
     statusUpdatedAt: new Date(),
@@ -746,6 +807,8 @@ export async function failVideoSource(sourceId: string, message: string) {
   });
 }
 
+// Owner asks to re-run extraction for their own ready link recipe. Returns
+// the re-queued job, or null if not allowed.
 export async function queueRecipeRegeneration(userId: string, sourceId: string) {
   const source = await prisma.videoSource.findFirst({
     where: {
@@ -770,10 +833,14 @@ export async function queueRecipeRegeneration(userId: string, sourceId: string) 
     : null;
 }
 
+// Unscoped read for the worker only; never call this from a web route.
 export async function getVideoSourceForWorker(sourceId: string) {
   return prisma.videoSource.findUnique({ where: { id: sourceId } });
 }
 
+// A job's status for polling. Readable if the recipe is public, the user
+// requested or owns it, or the guest holds the access token; otherwise null
+// (404).
 export async function getVideoRecipeJob(
   sourceId: string,
   userId: string | null,
@@ -795,6 +862,8 @@ export async function getVideoRecipeJob(
   return canRead ? source : null;
 }
 
+// One generated recipe if the caller may read it: public, owned, bookmarked,
+// or opened with the guest access token.
 export async function getGeneratedRecipeForUser(
   id: string,
   userId: string | null,
@@ -823,6 +892,9 @@ export async function getGeneratedRecipeForUser(
   });
 }
 
+// Bookmarks a generated recipe. If a guest made it and then signed in,
+// ownership moves to their account first. Saving twice returns the existing
+// bookmark.
 export async function saveGeneratedRecipeForUser(
   userId: string,
   generatedRecipeId: string,
@@ -872,6 +944,7 @@ export async function saveGeneratedRecipeForUser(
   });
 }
 
+// Recipes this user owns (My Recipes > Created), newest first.
 export async function listCreatedRecipesForUser(userId: string) {
   return prisma.generatedRecipe.findMany({
     where: { ownerId: userId },
@@ -880,6 +953,8 @@ export async function listCreatedRecipesForUser(userId: string) {
   });
 }
 
+// Owner publishes or unpublishes their own ready link recipe. Uploads can
+// never be published. Returns null if not allowed.
 export async function publishGeneratedRecipe(userId: string, id: string, publish: boolean) {
   const recipe = await prisma.generatedRecipe.findFirst({
     where: { id, ownerId: userId, videoSource: { sourceType: "LINK", status: "READY" } },
@@ -891,6 +966,8 @@ export async function publishGeneratedRecipe(userId: string, id: string, publish
   });
 }
 
+// Published recipes for the home page, newest first, `limit` per page.
+// nextCursor is the id to pass for the next page, or null at the end.
 export async function listPublishedRecipes(cursor?: string, limit = 12) {
   const recipes = await prisma.generatedRecipe.findMany({
     where: {
@@ -905,32 +982,4 @@ export async function listPublishedRecipes(cursor?: string, limit = 12) {
   const hasMore = recipes.length > limit;
   const page = hasMore ? recipes.slice(0, limit) : recipes;
   return { recipes: page, nextCursor: hasMore ? page.at(-1)?.id ?? null : null };
-}
-
-export async function bookmarkDemoRecipe(
-  userId: string,
-  recipe: {
-    id: string;
-    title: string;
-    description?: string;
-    image: string;
-    category?: string;
-    time?: string;
-    servings?: number;
-    ingredients: string[];
-    instructions: string[];
-  },
-) {
-  const fingerprint = hashSource(`demo\n${recipe.id}`);
-  return prisma.savedRecipe.upsert({
-    where: { userId_fingerprint: { userId, fingerprint } },
-    create: {
-      userId,
-      fingerprint,
-      title: recipe.title,
-      recipe: recipe as unknown as Prisma.InputJsonValue,
-    },
-    update: {},
-    select: { id: true, title: true, createdAt: true },
-  });
 }

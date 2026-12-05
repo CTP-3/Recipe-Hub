@@ -1,3 +1,7 @@
+// GET /api/recipes/jobs/:sourceId - status of one extraction job, polled by
+// the browser until it is READY or FAILED. Guests send their access token in
+// the x-recipe-access-token header. Unknown or unreadable jobs return 404.
+
 import { currentUserId } from "@project/auth";
 import { getVideoRecipeJob, INTERRUPTED_MESSAGE } from "@project/domain";
 import {
@@ -6,10 +10,13 @@ import {
   LINK_VIDEO_TOO_LARGE_MESSAGE,
 } from "@project/services";
 
+// Builds the standard { error: { code, message } } JSON response.
 function errorResponse(code: string, message: string, status: number) {
   return Response.json({ error: { code, message } }, { status });
 }
 
+// Error messages that are safe to show users. Anything else is replaced with
+// a generic message so internal details never reach the browser.
 const SAFE_EXTRACTION_ERRORS = new Set([
   LINK_VIDEO_TOO_LARGE_MESSAGE,
   EXTRACTION_TIMEOUT_MESSAGE,
@@ -38,6 +45,8 @@ const SAFE_EXTRACTION_ERRORS = new Set([
   "Extraction service returned an invalid recipe.",
 ]);
 
+// Returns the stored error if it is on the safe list, otherwise a generic
+// retry message.
 function publicExtractionError(message: string | null): string {
   if (!message) return "Recipe extraction failed. Retry the extraction.";
   if (
@@ -49,6 +58,8 @@ function publicExtractionError(message: string | null): string {
   return "Recipe extraction failed. Retry the extraction.";
 }
 
+// Returns the job's status, its recipe when ready, and a safe error message
+// when failed.
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ sourceId: string }> },

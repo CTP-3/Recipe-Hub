@@ -1,3 +1,7 @@
+// Retry helper for calls to the extraction service: retries only temporary
+// failures (network, download, 5xx and rate-limit errors), up to 3 attempts
+// with a growing delay.
+
 const MAX_ATTEMPTS = 3;
 const RETRY_DELAY_MS = 5_000;
 
@@ -9,6 +13,7 @@ const RETRYABLE_MESSAGES = new Set([
   "Video download failed.",
 ]);
 
+// True when the error is worth retrying.
 export function isTransientExtractionError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   return (
@@ -19,6 +24,8 @@ export function isTransientExtractionError(error: unknown): boolean {
   );
 }
 
+// Runs `operation`, retrying transient errors after delayMs x attempt. Calls
+// onRetry before each retry. Rethrows permanent errors immediately.
 export async function runExtractionWithRetry<T>(
   operation: () => Promise<T>,
   onRetry: (error: unknown) => void,

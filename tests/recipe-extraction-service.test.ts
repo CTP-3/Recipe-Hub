@@ -1,3 +1,7 @@
+// The extraction-service client in @project/services turns error responses
+// into clear messages: size limits, the service's own detail, or the HTTP
+// status.
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   extractRecipeFromLink,

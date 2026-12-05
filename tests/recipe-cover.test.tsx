@@ -1,3 +1,5 @@
+// RecipeCoverImage shows the 'unavailable' fallback when there is no cover.
+
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import RecipeCoverImage from "../apps/web/components/RecipeCoverImage";

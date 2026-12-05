@@ -1,3 +1,7 @@
+// The direct /api/recipes/extract (upload) and /api/recipes/extract-link
+// routes: input validation, forwarding to the service, and error mapping. The
+// extraction service is mocked with a fake fetch.
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const sessionState = vi.hoisted(() => ({ userId: "user-id" as string | null }));
@@ -51,6 +55,7 @@ const recipeResponse = {
   },
 };
 
+// A multipart request carrying a small fake MP4.
 function uploadRequest() {
   const formData = new FormData();
   formData.append("video", new File(["video bytes"], "recipe.mp4", {
@@ -62,6 +67,7 @@ function uploadRequest() {
   }) as Parameters<typeof POST>[0];
 }
 
+// A JSON request with a provider download URL.
 function linkRequest() {
   return new Request("http://localhost/api/recipes/extract-link", {
     method: "POST",

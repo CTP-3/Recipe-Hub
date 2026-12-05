@@ -1,3 +1,4 @@
+// Hostnames accepted for each platform. Anything else is rejected.
 export const VIDEO_PLATFORM_HOSTS = {
   youtube: ["youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"],
   tiktok: [
@@ -12,6 +13,8 @@ export const VIDEO_PLATFORM_HOSTS = {
 
 export type VideoPlatform = keyof typeof VIDEO_PLATFORM_HOSTS;
 
+// requiresResolution is true for TikTok short links (vm./vt./t/), which must
+// be followed to find the real video id.
 export type ParsedVideoUrl = {
   platform: VideoPlatform;
   videoId: string | null;
@@ -19,6 +22,8 @@ export type ParsedVideoUrl = {
   requiresResolution: boolean;
 };
 
+// Parses the input as a URL and rejects anything that is not plain https (no
+// credentials, no custom port, max 2048 chars).
 function supportedUrl(input: string): URL | null {
   if (!input.trim() || input.length > 2_048) return null;
   try {
@@ -38,6 +43,7 @@ function supportedUrl(input: string): URL | null {
   }
 }
 
+// Maps a hostname to its platform, or null if it is not a supported host.
 function hostPlatform(hostname: string): VideoPlatform | null {
   for (const [platform, hosts] of Object.entries(VIDEO_PLATFORM_HOSTS)) {
     if ((hosts as readonly string[]).includes(hostname)) {
@@ -47,10 +53,13 @@ function hostPlatform(hostname: string): VideoPlatform | null {
   return null;
 }
 
+// True for any TikTok hostname.
 export function isTikTokHost(hostname: string): boolean {
   return (VIDEO_PLATFORM_HOSTS.tiktok as readonly string[]).includes(hostname);
 }
 
+// Validates a video link and returns its platform, video id and canonical
+// URL, or null if it is not a supported video link.
 export function parseVideoUrl(input: string): ParsedVideoUrl | null {
   const url = supportedUrl(input);
   if (!url) return null;
@@ -115,6 +124,7 @@ export function parseVideoUrl(input: string): ParsedVideoUrl | null {
   };
 }
 
+// Shorthand: true when parseVideoUrl accepts the input.
 export function isSupportedVideoUrl(input: string): boolean {
   return parseVideoUrl(input) !== null;
 }

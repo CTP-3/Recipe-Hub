@@ -1,3 +1,7 @@
+// Video job lifecycle edge cases: reusing finished extractions, recovering
+// jobs a worker abandoned, worker retry rules, and provider metadata. Runs
+// against an in-memory PGlite database.
+
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { runExtractionWithRetry } from "../apps/worker/src/extraction-retry";
 import { fetchSourceCreatorMetadata, getDownloadableVideo } from "../apps/web/lib/inspect-video";
@@ -16,11 +20,13 @@ beforeAll(async () => {
   for (const id of [userId, otherId]) await prisma.user.create({ data: { id } });
 }, 30_000);
 
+// A fresh, unique TikTok video for each test.
 async function video() {
   sequence += 1;
   return domain.normalizeVideoUrl(`https://www.tiktok.com/@cook/video/99000${sequence}`);
 }
 
+// Submits a video as a user (or as a guest when requestedById is null).
 async function submit(
   info: Awaited<ReturnType<typeof video>>,
   requestedById: string | null,
@@ -29,6 +35,7 @@ async function submit(
   return domain.createOrReuseVideoSource({ ...info, requestedById, accessToken });
 }
 
+// Simulates the worker finishing the job with a tiny recipe.
 async function finish(id: string) {
   await domain.markVideoSourceProcessing(id);
   return domain.completeVideoSource(id, {
@@ -37,6 +44,7 @@ async function finish(id: string) {
   });
 }
 
+// Backdates a job's last status change by `ms` to make it look stale.
 const age = (id: string, ms: number) =>
   prisma.videoSource.update({
     where: { id },

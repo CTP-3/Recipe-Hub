@@ -1,3 +1,6 @@
+// fetchSourceCreatorMetadata: extracting creator credit from oEmbed and
+// provider responses, with fetch mocked.
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchSourceCreatorMetadata } from "../apps/web/lib/inspect-video";
 

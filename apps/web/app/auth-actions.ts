@@ -1,15 +1,13 @@
 "use server";
 
+// Server actions that client components call to start Google sign-in.
+
 import { signIn } from "@project/auth";
 
+// Starts sign-in, then returns to /create?resumeSave=1 so
+// RecipeCreator can finish saving the recipe parked in sessionStorage.
 export async function signInToSaveGeneratedRecipe() {
   await signIn("google", {
-    redirectTo: "/my-recipes?tab=create&resumeSave=1",
-  });
-}
-
-export async function signInToSaveRecipe() {
-  await signIn("google", {
-    redirectTo: "/my-recipes?tab=saved&resumeBookmark=1",
+    redirectTo: "/create?resumeSave=1",
   });
 }

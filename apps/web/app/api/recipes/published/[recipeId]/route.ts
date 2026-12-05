@@ -1,10 +1,16 @@
+// POST /api/recipes/published/:recipeId { published } - the owner publishes
+// or unpublishes one of their link recipes.
+
 import { currentUserId } from "@project/auth";
 import { publishGeneratedRecipe } from "@project/domain";
 
+// Builds the standard { error: { code, message } } JSON response.
 function errorResponse(code: string, message: string, status: number) {
   return Response.json({ error: { code, message } }, { status });
 }
 
+// Requires sign-in. Returns 404 unless the recipe is the caller's own ready
+// link recipe.
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ recipeId: string }> },

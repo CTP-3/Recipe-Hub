@@ -1,5 +1,8 @@
 "use client";
 
+// Owner-only button that re-runs extraction for a link recipe and polls until
+// it finishes, then refreshes the page.
+
 import { useEffect, useRef, useState } from "react";
 
 type Props = {
@@ -9,10 +12,12 @@ type Props = {
 type JobStatus = "queued" | "processing" | "ready" | "failed";
 const JOB_STATUSES: JobStatus[] = ["queued", "processing", "ready", "failed"];
 
+// True for a known job status.
 function isJobStatus(value: unknown): value is JobStatus {
   return typeof value === "string" && JOB_STATUSES.some((status) => status === value);
 }
 
+// Polling stops if the component unmounts.
 export default function RegenerateRecipeButton({ sourceId }: Props) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -25,6 +30,8 @@ export default function RegenerateRecipeButton({ sourceId }: Props) {
     [],
   );
 
+  // Starts regeneration, then polls the job status until it is ready or
+  // failed.
   async function regenerate() {
     if (busy) return;
     const requestController = new AbortController();
@@ -116,14 +123,14 @@ export default function RegenerateRecipeButton({ sourceId }: Props) {
         type="button"
         onClick={() => void regenerate()}
         disabled={busy}
-        className="rounded-full border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700 disabled:opacity-60"
+        className="min-h-11 w-full rounded-full border-2 border-sage px-4 py-2 text-sm font-bold text-ink disabled:opacity-60"
       >
         {busy ? "Regenerating..." : "Regenerate from video"}
       </button>
       {message && (
         <p
           role={message.includes("failed") || message.includes("Unable") ? "alert" : "status"}
-          className="mt-2 text-sm text-stone-600"
+          className="mt-2 text-sm text-ink-soft"
         >
           {message}
         </p>

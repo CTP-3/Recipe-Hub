@@ -1,13 +1,63 @@
 @import "tailwindcss";
-/* Tailwind class	Meaning
-bg-emerald-900	Dark green background
-text-stone-700	Dark gray-brown text
-p-6	24px padding
-mt-4	16px top margin
-rounded-2xl	Large rounded corners
-shadow-sm	Small shadow
-grid grid-cols-2	Two-column grid
-gap-4	16px spacing between items
-hover:bg-emerald-800	Change background on hover
-md:grid-cols-3	Three columns on medium screens and larger
-*/
+
+/* Recipe Hub design tokens (CSS variables, e.g. var(--color-cream)). Use these names in class lists, e.g. bg-cream,
+   text-ink, bg-brand, border-sage, font-display. */
+@theme {
+  --color-brand: #0b6b3a;        /* emerald: primary buttons, active nav */
+  --color-brand-dark: #08552e;   /* pressed/hover state of brand */
+  --color-sage: #9caf88;         /* dashed borders, accents */
+  --color-sage-soft: #dde5d0;    /* sage-light: active nav pill, tiles, pills */
+  --color-chip: #e3ead7;         /* inactive filter chips */
+  --color-ink: #17372a;          /* body and heading text */
+  --color-ink-soft: #546357;     /* secondary text */
+  --color-cream: #f7f3e8;        /* app background */
+  --color-paper: #fffdf6;        /* surfaces: cards, inputs, nav */
+  --color-line: #e2dac0;         /* card borders */
+  --color-field: #cfc8ae;        /* input borders */
+  --color-divider: #efe8d2;      /* row dividers */
+  --color-track: #e8e3d0;        /* segmented control track */
+  --color-terracotta: #c4693d;   /* fills only (badges) */
+  --color-terracotta-dark: #a44e26; /* terracotta text and borders */
+  --color-terracotta-soft: #f6e3d9;
+
+  /* Pastels for tiles and cards. */
+  --color-tint-rose: #f3d6ce;    /* blush */
+  --color-tint-mint: #d8e6cc;
+  --color-tint-sand: #e8dfcb;
+  --color-tint-sky: #d6e3ea;
+  --color-tint-lilac: #e8e1f0;
+
+  --font-display: var(--font-fraunces), ui-serif, Georgia, serif;
+  --font-sans: var(--font-nunito), ui-rounded, system-ui, sans-serif;
+
+  --shadow-card: 0 1px 3px rgb(23 55 42 / 0.15);
+}
+
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Visible keyboard focus everywhere; the mouse does not trigger it. */
+:focus-visible {
+  outline: 3px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+/* Hide scrollbars on horizontal chip rows while keeping them scrollable. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,10 +1,17 @@
 "use client";
 
+// Save / unsave button for a generated recipe. If the user is signed out, the
+// recipe is parked in sessionStorage and the user is sent to sign in;
+// RecipeCreator finishes the save afterwards.
+
 import { useEffect, useState } from "react";
 import { signInToSaveGeneratedRecipe } from "../app/auth-actions";
 import { PENDING_RECIPE_KEY } from "../lib/saved-recipes";
 import type { OcrCandidate, Recipe } from "./RecipeCreator";
+import { BookmarkIcon } from "./icons";
 
+// Either generatedRecipeId (preferred) or the full recipe payload identifies
+// what to save.
 type Props = {
   recipe: Recipe;
   transcript: string;
@@ -24,6 +31,7 @@ type Props = {
   };
 };
 
+// Checks on mount whether this recipe is already bookmarked.
 export default function SaveGeneratedRecipeButton(props: Props) {
   const [status, setStatus] = useState<
     "checking" | "ready" | "saving" | "removing" | "saved"
@@ -88,6 +96,9 @@ export default function SaveGeneratedRecipeButton(props: Props) {
     };
   }, [props.generatedRecipeId]);
 
+  // Removes the bookmark if saved, otherwise saves it (redirecting to sign-in
+  // on 401). Notifies other components via the recipe-hub:saved-changed
+  // event.
   async function toggleSaved() {
     if (status === "checking" || status === "saving" || status === "removing") return;
     setError("");
@@ -182,7 +193,7 @@ export default function SaveGeneratedRecipeButton(props: Props) {
 
       setSavedId(result.savedRecipe.id);
       setStatus("saved");
-      setMessage("Recipe saved to My Recipes.");
+      setMessage("Saved to your cookbook.");
       window.dispatchEvent(new Event("recipe-hub:saved-changed"));
     } catch (caught) {
       setStatus("ready");
@@ -201,8 +212,9 @@ export default function SaveGeneratedRecipeButton(props: Props) {
         onClick={() => void toggleSaved()}
         disabled={status === "checking" || status === "saving" || status === "removing"}
         aria-pressed={status === "saved"}
-        className="min-h-11 rounded-full bg-[#294d38] px-6 py-3 font-semibold text-white transition hover:bg-[#203d2c] disabled:cursor-not-allowed disabled:opacity-70"
+        className="inline-flex h-[52px] w-full items-center justify-center gap-2 rounded-full bg-brand px-6 text-base font-bold text-white transition hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-70"
       >
+        <BookmarkIcon width={20} height={20} fill={status === "saved" ? "currentColor" : "none"} />
         {status === "checking"
           ? "Checking..."
           : status === "saving"
@@ -210,19 +222,19 @@ export default function SaveGeneratedRecipeButton(props: Props) {
           : status === "removing"
             ? "Removing..."
             : status === "saved"
-              ? "Remove from Saved"
-              : "Save Recipe"}
+              ? "Remove from cookbook"
+              : "Save to cookbook"}
       </button>
       {status === "saved" && savedId && (
         <a
           href={`/my-recipes/saved/${savedId}`}
-          className="ml-3 text-sm font-semibold text-[#294d38] underline underline-offset-2"
+          className="mt-2 inline-flex min-h-11 items-center text-sm font-bold text-brand underline underline-offset-2"
         >
           View saved recipe
         </a>
       )}
       {message && (
-        <p role="status" className="mt-2 text-sm text-stone-700">
+        <p role="status" className="mt-2 text-sm text-ink-soft">
           {message}
         </p>
       )}
