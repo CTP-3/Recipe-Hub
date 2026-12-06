@@ -32,6 +32,15 @@ export const NUTRITION_OVERRIDES: Record<string, { fdcId: number; label: string 
   "big mac sauce": { fdcId: 171402, label: "Salad dressing, thousand island, commercial, regular" },
   "corn starch": { fdcId: 169698, label: "Cornstarch" },
   cornstarch: { fdcId: 169698, label: "Cornstarch" },
+  // Search ranks egg-white and processed-chicken records above these.
+  egg: { fdcId: 171287, label: "Egg, whole, raw, fresh" },
+  eggs: { fdcId: 171287, label: "Egg, whole, raw, fresh" },
+  "large eggs": { fdcId: 171287, label: "Egg, whole, raw, fresh" },
+  "chicken breast": { fdcId: 171077, label: "Chicken, broiler or fryers, breast, skinless, boneless, meat only, raw" },
+  "chicken breasts": { fdcId: 171077, label: "Chicken, broiler or fryers, breast, skinless, boneless, meat only, raw" },
+  "boneless skinless chicken breast": { fdcId: 171077, label: "Chicken, broiler or fryers, breast, skinless, boneless, meat only, raw" },
+  vinegar: { fdcId: 172237, label: "Vinegar, distilled" },
+  "white vinegar": { fdcId: 172237, label: "Vinegar, distilled" },
 };
 
 const GENERIC_RANK: Record<string, number> = { Foundation: 0, "SR Legacy": 0, "Survey (FNDDS)": 1 };

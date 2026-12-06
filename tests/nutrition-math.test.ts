@@ -148,6 +148,21 @@ describe("USDA record shaping", () => {
     ]);
   });
 
+  it("reads the measure in brackets as the portion's amount", () => {
+    // USDA thousand island: "serving (2 tbsp)" is 30 g, so 1 tbsp is 15 g, not 30.
+    const sauce = {
+      portions: portionsFrom([
+        { amount: 1, measureUnit: { name: "undetermined" }, modifier: "serving (2 tbsp)", gramWeight: 30 },
+        { amount: 1, measureUnit: { name: "undetermined" }, modifier: "cup (8 fl oz)", gramWeight: 250 },
+      ]),
+    };
+    expect(sauce.portions.map((p) => p.amount)).toEqual([2, 1]);
+    expect(amountInGrams("5 tbsp", null, sauce)).toBe(75);
+    // A plain "1 tbsp" portion, when USDA has one, is used first.
+    const withTbsp = { portions: [...sauce.portions, ...portionsFrom([{ amount: 1, modifier: "tbsp", gramWeight: 16 }])] };
+    expect(amountInGrams("5 tbsp", null, withTbsp)).toBe(80);
+  });
+
   it("only uses a gram basis", () => {
     const base = { fdcId: 9, description: "x", dataType: "Branded", nutrients: [], portions: [] };
     expect(toClientFood({ ...base, basisQuantity: 30, basisUnit: "g" }).basisGrams).toBe(30);

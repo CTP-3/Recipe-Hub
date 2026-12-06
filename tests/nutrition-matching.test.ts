@@ -45,6 +45,10 @@ describe("overrides", () => {
     expect(overrideFor("Flour")?.fdcId).toBe(168894);
     expect(overrideFor("burger sauce")?.fdcId).toBe(171402);
     expect(overrideFor("salt & pepper")?.fdcId).toBe(173468);
+    expect(overrideFor("Eggs")?.fdcId).toBe(171287);
+    expect(overrideFor("chicken breast")?.fdcId).toBe(171077);
+    expect(overrideFor("vinegar")?.fdcId).toBe(172237);
     expect(overrideFor("bell pepper")).toBeNull();
+    expect(overrideFor("egg whites")).toBeNull();
   });
 });

@@ -76,7 +76,12 @@ export function portionsFrom(portions: unknown): Portion[] {
       .join(" ")
       .toLowerCase();
     const described = typeof item.portionDescription === "string" ? parseAmount(item.portionDescription) : null;
-    const amount = isNumber(item.amount) && item.amount > 0 ? item.amount : described ?? 1;
+    let amount = isNumber(item.amount) && item.amount > 0 ? item.amount : described ?? 1;
+    // "serving (2 tbsp)": the weight is for the measure in brackets, so 2 is
+    // the amount — unless the outer text already names a volume ("1 cup (8 fl oz)").
+    const inner = words.match(/\(([\d./\s]+)\s*(tbsp|tablespoons?|tsp|teaspoons?|cups?|fl oz|ml)\)/);
+    const outer = words.replace(/\([^)]*\)/g, "");
+    if (inner && !VOLUME_WORD_PATTERN.test(outer)) amount = parseAmount(inner[1]) ?? amount;
     if (words) out.push({ amount, text: words, grams: item.gramWeight });
   }
   return out;
@@ -141,6 +146,7 @@ const VOLUME_ML: Partial<Record<QuantityUnit, number>> = {
 const VOLUME_WORDS: Record<string, string[]> = {
   tsp: ["tsp", "teaspoon"], tbsp: ["tbsp", "tablespoon"], cup: ["cup"], fl_oz: ["fl oz"], ml: ["ml"], l: [],
 };
+const VOLUME_WORD_PATTERN = /\b(tsp|teaspoons?|tbsp|tablespoons?|cups?|fl oz|ml)\b/;
 const GENERIC_COUNT = new Set(["", "pc", "piece", "whole", "each", "item", "unit", "large", "medium", "small"]);
 
 const gramsPerOne = (portion: Portion) => portion.grams / portion.amount;
@@ -165,7 +171,10 @@ export function amountInGrams(
   const volume = VOLUME_ML[parsed.unit];
   if (volume) {
     const words = VOLUME_WORDS[parsed.unit] ?? [];
-    const exact = food.portions.find((p) => words.some((word) => new RegExp(`\\b${word}\\b`).test(p.text)));
+    const names = (text: string) => words.some((word) => new RegExp(`\\b${word}\\b`).test(text));
+    // A portion that is the unit itself beats one that only mentions it in brackets.
+    const exact =
+      food.portions.find((p) => names(p.text.replace(/\([^)]*\)/g, ""))) ?? food.portions.find((p) => names(p.text));
     if (exact) return amount * gramsPerOne(exact);
     // Another volume portion gives the food's density.
     for (const portion of food.portions.filter(isVolumePortion)) {
