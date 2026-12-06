@@ -12,7 +12,7 @@ two-tap job.
 ## Where it lives
 - `apps/web/app/layout.tsx` — fonts, theme metadata, fluid app column.
 - `apps/web/app/globals.css` — design tokens (colours, fonts, shadows),
-  the patterned background (`.decor-bg`), focus ring, the cookbook book
+  the plain cream background (`.decor-bg`), focus ring, the cookbook book
   animations and reduced-motion rules.
 - `apps/web/components/BottomNav.tsx` — the five-item bottom navigation.
 - `apps/web/components/Sheet.tsx` — the shared bottom sheet.
@@ -48,11 +48,8 @@ two-tap job.
   recipe pages (`/recipe/:id`, their own bottom bar, see
   [cookbook.md](../recipes/cookbook.md)), job processing
   (`/create/processing/:id`) and Settings (`/account/settings`, back button).
-- Behind everything is a subtle repeating pattern of line icons (leaf,
-  whisk, lemon, spoon) in sage at 45% stroke opacity on the cream
-  background. It is a CSS background on the body, so it never takes pointer
-  events and sits under all content; cards and rows are opaque surfaces, so
-  text contrast is unchanged.
+- The app background is plain cream (`--color-cream`, #f7f3e8) with no
+  pattern; cards and rows are paper-coloured surfaces on top of it.
 - The navigation and page content respect the device safe areas
   (`env(safe-area-inset-bottom)` / `-top`); page content is padded so the
   navigation or Save bar never covers it.

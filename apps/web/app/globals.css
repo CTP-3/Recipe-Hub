@@ -37,14 +37,9 @@ html {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Background decor: a repeating tile of line icons (leaf, whisk, lemon,
-   spoon) in sage at low opacity on the cream background. It is a CSS
-   background, so it sits behind all content and never takes pointer events.
-   The stroke is pale enough that text contrast is unchanged. */
+/* App background: plain cream (beige), no pattern. */
 .decor-bg {
   background-color: var(--color-cream);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='144' height='144' fill='none' stroke='%239caf88' stroke-opacity='.45' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 44c0-16 10-28 26-28 0 16-10 28-26 28zM14 44l14-14'/%3E%3Cellipse cx='108' cy='22' rx='7' ry='12'/%3E%3Cpath d='M108 10v24M108 34v16'/%3E%3Cellipse cx='36' cy='106' rx='16' ry='10' transform='rotate(-20 36 106)'/%3E%3Cpath d='M22 112l28-12'/%3E%3Cellipse cx='110' cy='96' rx='7' ry='10'/%3E%3Cpath d='M110 106v26'/%3E%3C/svg%3E");
-  background-size: 144px 144px;
 }
 
 /* Visible keyboard focus everywhere; the mouse does not trigger it. */

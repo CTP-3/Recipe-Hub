@@ -1,5 +1,5 @@
 // Root layout wrapped around every page: fonts, theme, PWA metadata, and the
-// app shell with the fixed bottom navigation, over the patterned background
+// app shell with the fixed bottom navigation, over the plain cream background
 // (.decor-bg in globals.css). The shell is fluid: full width
 // on phones, capped at 45rem (720px) and centered on tablets and desktops so
 // rows never stretch across a wide screen. Content starts 56px from

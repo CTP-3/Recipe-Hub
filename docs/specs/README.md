@@ -45,7 +45,7 @@ store issue state. See [CONTRIBUTING](../../CONTRIBUTING.md) for the full arc.
 
 | Doc | Type | What it covers | Key ADRs |
 |---|---|---|---|
-| [mobile-shell](app/mobile-shell.md) | feature | Responsive layout, five-item bottom navigation, decor background, sheets, design tokens, PWA manifest + share target, legacy redirects | — |
+| [mobile-shell](app/mobile-shell.md) | feature | Responsive layout, five-item bottom navigation, cream background, sheets, design tokens, PWA manifest + share target, legacy redirects | — |
 
 ### Recipes domain (`recipes/`)
 
