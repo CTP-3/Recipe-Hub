@@ -26,9 +26,11 @@ they would a real cookbook.
 
 ## Behavior
 - A cookbook belongs to one user, has a name of 1–60 characters (trimmed,
-  unique per user) and an icon, one of `book`, `utensils`, `soup`, `leaf`,
-  `cake`, `flame`, `quick`, `heart`. The icon defaults to `book`; anything
-  else is rejected by the server and an unknown stored value shows as `book`.
+  unique per user) and an icon, one of 16 keys: `book`, `utensils`, `soup`,
+  `leaf`, `cake`, `flame`, `quick`, `heart`, `pancakes`, `apple`, `carrot`,
+  `bread`, `fish`, `egg`, `pizza`, `coffee` (`COOKBOOK_ICONS`). The icon
+  defaults to `book`; anything else is rejected by the server and an
+  unknown stored value shows as `book`.
 - A saved recipe is in at most one cookbook, or none ("Just Recipes").
 - `GET /api/cookbooks` returns the caller's cookbooks, oldest first, each
   with `id`, `name`, `icon`, `recipeCount`.
@@ -50,10 +52,12 @@ they would a real cookbook.
   cards (rose, mint, sand, sky in turn): the icon in a cream circle, the
   name in Fraunces and "N recipes". The grid ends with a dashed **New
   cookbook** card.
-- **New cookbook** opens a bottom sheet: a Name field and an 8-tile icon
-  picker (Book, Dishes, Soups, Veggie, Dessert, Spicy, Quick, Favorites);
-  tiles are toggle buttons with `aria-pressed` and the chosen one shows a
-  check. **Create cookbook** saves it; errors show in the sheet. The same
+- **New cookbook** opens a bottom sheet: a Name field and a 4×4 picker of
+  16 icon-only tiles in the key order above, with no visible text labels.
+  Each tile is a toggle button with `aria-pressed` and an `aria-label`
+  naming the icon (Book, Dishes, Soups, Veggie, Dessert, Spicy, Quick,
+  Favorites, Pancakes, Apple, Carrot, Bread, Fish, Egg, Pizza, Coffee); the
+  chosen one shows a check. **Create cookbook** saves it; errors show in the sheet. The same
   sheet, titled "Edit cookbook", renames it or changes its icon.
 - Tapping a card opens the book view over everything: the emerald cover
   (icon, name, count) swings open on its left spine to the Contents page.
@@ -74,7 +78,8 @@ they would a real cookbook.
 |---|---|
 | `POST /api/cookbooks { "name": "  Weeknight  " }` | 201, `Weeknight`, icon `book`, `recipeCount` 0. |
 | `POST { "name": "Soups", "icon": "soup" }` | 201 with icon `soup`. |
-| `POST { "name": "X", "icon": "pizza" }` | 400 `INVALID_COOKBOOK`. |
+| `POST { "name": "Pizza night", "icon": "pizza" }` | 201 with icon `pizza`. |
+| `POST { "name": "X", "icon": "burger" }` | 400 `INVALID_COOKBOOK`. |
 | Same name again | 409 `DUPLICATE_COOKBOOK`. |
 | `PATCH { "icon": "cake" }` on own cookbook | 200; card shows the cake. |
 | File own recipe into another user's cookbook | 404; recipe unchanged. |

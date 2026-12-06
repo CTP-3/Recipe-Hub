@@ -15,7 +15,9 @@ having to keep the tab open while transcription runs.
 - `apps/web/app/create/processing/[jobId]/page.tsx`,
   `apps/web/components/create/JobProcessing.tsx` — the processing screen.
 - `apps/web/components/create/GeneratedRecipeResult.tsx`,
-  `apps/web/components/create/NotARecipe.tsx` — the result screens.
+  `apps/web/components/create/NotARecipe.tsx`,
+  `apps/web/components/create/AlreadyMade.tsx`
+  (`/create/already/[recipeId]`) — the result screens.
 - `apps/web/lib/create-jobs.ts` — job types, polling limits, the resume
   record in `localStorage`.
 - `apps/web/lib/tiktok-url.ts` — `extractTikTokUrl` / `extractTikTokUrlFrom`.
@@ -56,6 +58,17 @@ having to keep the tab open while transcription runs.
   read until the user taps **Paste**. If the clipboard has no
   TikTok link, or access is denied or unsupported, a short note says so and
   the field stays usable.
+- **Create · already made.** When the server answers `already_made`
+  (see [video-recipes.md](video-recipes.md)), Create goes to
+  `/create/already/:recipeId` instead of processing: the heading "We
+  already have this recipe", a line saying someone made it from this video
+  before so it is ready now, a card with the recipe's cover, title and
+  original creator, and an emerald **Open recipe** button to `/recipe/:id`
+  (focused on arrival), plus **Make another** back to Create. Nothing is
+  queued and no job is recorded. A guest who cannot open the recipe page is
+  shown the recipe right there instead, as for a finished job. If the
+  recipe was unpublished and the user has not saved it, the screen says the
+  recipe is no longer available, with **Make another**.
 - **Make recipe** submits the job, records it and goes to
   `/create/processing/:jobId` ("Making your recipe", no bottom navigation):
   the link card, a vertical stepper — Fetched video, Transcribing, Building
@@ -75,14 +88,15 @@ having to keep the tab open while transcription runs.
   and published recipes — and if so replaces itself with `/recipe/:id`.
   Otherwise (guests, whose recipe is reachable only with the access token a
   page visit cannot send) the recipe shows right there (layout in
-  [cookbook.md](cookbook.md)) with **Save to cookbook** and — for link
-  recipes — **Publish to Explore**. Saving or publishing while signed out
-  goes through Google sign-in and returns to `/create?resumeSave=1`, which
-  restores the recipe.
+  [cookbook.md](cookbook.md)) with **Save to cookbook** and **Add to list**
+  — the only actions; there is no publish or regenerate control. Saving
+  while signed out goes through Google sign-in and returns to
+  `/create?resumeSave=1`, which restores the recipe. A submission that
+  joined someone else's in-progress job shows the same processing screen.
 - When the server reports the video is not a recipe, the page shows "This
   doesn't look like a recipe" with how many ingredients and steps were
   found and whether there was speech, plus **Try another link** and
-  **Upload a different video**. There is no Save, Add to cookbook or Publish control
+  **Upload a different video**. There is no Save or Add to list control
   (see [video-recipes.md](video-recipes.md)).
 - Polling stops with an error after 20 minutes, after 5 consecutive failed
   status requests, or when the server reports the job failed or gone (404);
@@ -100,6 +114,8 @@ having to keep the tab open while transcription runs.
 | `/create?text=hello` | "We couldn't find a TikTok link…" with the paste field open. |
 | Tap Paste, permission denied | Note explains clipboard access isn't available; nothing else changes. |
 | Submit a link | `/create/processing/<id>` with the stepper. |
+| Submit a link someone already made into a recipe | `/create/already/<recipeId>`: "We already have this recipe", Open recipe. |
+| Submit a link another user's job is processing now | `/create/processing/<thatJobId>`; the recipe arrives when it finishes. |
 | Reload the processing page | Polling resumes; the recipe appears when ready. |
 | Tap Cancel while processing | Back on Create; the job is failed server-side. |
 | A cooking-ASMR video with no steps | "This doesn't look like a recipe", no save controls. |
@@ -113,6 +129,9 @@ having to keep the tab open while transcription runs.
   confirm, reload the processing page mid-way and see the recipe arrive;
   start another and Cancel it.
 - Open `/create?text=hello` and confirm the error plus paste field.
+- Submit a link that already has a recipe (its short and full form) and
+  confirm the already-made screen; Tab reaches Open recipe and Make
+  another.
 - In Chrome, copy a TikTok share message, open `/create`, tap Paste from
   clipboard, allow the prompt, and confirm the offer appears; block the
   permission and confirm the denial note.

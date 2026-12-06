@@ -53,13 +53,15 @@ into. A recipe page has to be quick to read in the kitchen.
   the video is never re-hosted); "Ingredients" with the servings stepper;
   one card of ingredient rows; the Nutrition card when an estimate exists;
   a collapsed **Steps · N steps** row that expands to the oven temperature
-  (when known) and the numbered steps; tips; for the owner of a link recipe,
-  **Publish to Explore** / **Unpublish from Explore** and **Regenerate from
-  video**; and a note naming who added the recipe plus the AI disclaimer.
+  (when known) and the numbered steps; tips; for an admin only,
+  **Unpublish from Explore** (see [video-recipes.md](video-recipes.md));
+  and a note naming who added the recipe plus the AI disclaimer. There is no
+  publish, regenerate or edit control for anyone else.
 - Ingredient rows are not interactive and have no icons: the name on the
   left in Fraunces, the amount on the right (e.g. "2 tbsp"), scaled with the
-  stepper. An amount the recipe does not give reads "Not specified" in
-  italic secondary text; the app never invents quantities. A model-estimated
+  stepper. An ingredient the recipe gives no amount for shows only its
+  name — never "null", "undefined", "Not specified" or an empty
+  placeholder; the app never invents quantities. A model-estimated
   amount is prefixed "about". A unit already inside the amount ("350ml" with
   unit "ml") is not repeated.
 - The servings stepper (40px − / + buttons, 1–48, shown as "4 servings")
@@ -92,7 +94,7 @@ into. A recipe page has to be quick to read in the kitchen.
 | Recipe with 6 instructions | The Steps row reads "6 steps"; tapping it shows them. |
 | Recipe says 4 servings, tap + twice | "6 servings"; `1 1/2 cups` becomes `2 1/4 cups`. |
 | Recipe has no servings, tap + | "2× batch"; amounts double. |
-| Ingredient "Salt" with no amount | Row reads Salt · *Not specified*. |
+| Ingredient "Salt" with no amount | Row reads just "Salt". |
 | Tap an ingredient row | Nothing happens (rows are not buttons). |
 | Tap Save to cookbook | Saved; the chooser opens; pick "Soups" → it is filed there. |
 | Remove a saved recipe | It leaves Recipes; the generated recipe still exists. |
@@ -112,8 +114,8 @@ into. A recipe page has to be quick to read in the kitchen.
   user-owned SavedRecipe record so estimates, wording and notes do not have
   to fit the legacy normalized ingredient model.
 - The separate "Transcribed" list is gone: the recipes a user makes appear
-  under Recipes once saved, and publishing lives on the recipe page
-  (`apps/web/components/PublishToggle.tsx`) and the Create result.
+  under Recipes once saved. Publishing is automatic (see
+  [video-recipes.md](video-recipes.md)); there is no publish control.
 - Scaling is display-only; stored recipes are never changed.
 
 ## Out of scope

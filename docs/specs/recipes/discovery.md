@@ -17,9 +17,10 @@ something quick without leaving the home feed.
 ## Behavior
 - `/` is the home feed (`/explore` and `/home` redirect to it). Under
   "Recommended" it shows at most 6 recipes: the newest published ones, from
-  `GET /api/recipes/published?limit=6`. There is no Load more. A recipe
-  appears only after its owner publishes it. Private recipes and uploads
-  never appear. There is no hardcoded or demo recipe data and no meal-type
+  `GET /api/recipes/published?limit=6`. There is no Load more. Every
+  recipe that passes validation is published when its processing finishes
+  (see [video-recipes.md](video-recipes.md)); one an admin unpublished
+  never appears. There is no hardcoded or demo recipe data and no meal-type
   category.
 - The API returns `totalMinutes` per recipe (`prep_minutes + cook_minutes`
   from the stored recipe when at least one is a number, otherwise null) and
@@ -69,8 +70,8 @@ something quick without leaving the home feed.
 - `pnpm test` (includes `tests/published-recipes-route.test.ts`),
   `pnpm typecheck`, `pnpm build`.
 - On `/` with an empty database, confirm the empty state.
-- Publish a link recipe from Cookbook → Transcribed, reload
-  `/`, and confirm it is listed; toggle each chip and try a nonsense search.
+- Make a recipe from a TikTok link, reload `/`, and confirm it is listed
+  without any publish step; unpublish it as an admin and confirm it is gone; toggle each chip and try a nonsense search.
 
 ## Constraints & decisions
 - Recommended is capped at 6 to keep the feed short; search and chips
