@@ -247,10 +247,11 @@ export function divideMacros(macros: Macros, by: number): Macros {
   return { calories: macros.calories / by, protein: macros.protein / by, carbs: macros.carbs / by, fat: macros.fat / by };
 }
 
-// "Enough measured ingredients to estimate": at least this share of a
-// recipe's ingredients must turn into grams (an amount plus a USDA match)
-// before the recipe page shows a nutrition card. Below it the numbers would
-// mislead, so no card is shown at all.
+// "Enough measured ingredients to estimate": of the ingredients that matter
+// for nutrition (everything except the negligible ones below), at least this
+// share must turn into grams (an amount plus a USDA match) before the recipe
+// page shows a nutrition card. Below it the numbers would mislead, so no card
+// is shown at all.
 export const NUTRITION_MIN_COUNTED_SHARE = 0.5;
 
 // True when `counted` of `total` ingredients is enough for an estimate.
@@ -258,8 +259,48 @@ export function hasEnoughForEstimate(counted: number, total: number): boolean {
   return total > 0 && counted > 0 && counted / total >= NUTRITION_MIN_COUNTED_SHARE;
 }
 
-// How many ingredients have a numeric amount at all. If even these are not
-// enough, the USDA lookup is skipped.
+// Salt, pepper, dried spices, herbs and water add next to no calories and are
+// rarely measured, so they are left out of the threshold (both sides). A name
+// is negligible only when every word is one of these; garlic, onion and chili
+// count as spices only with "powder" ("garlic & onion powder", not "garlic").
+const NEGLIGIBLE_CORE = new Set([
+  "salt", "pepper", "peppercorn", "water", "ice", "spice", "seasoning", "paprika", "cumin", "cinnamon",
+  "nutmeg", "turmeric", "oregano", "thyme", "rosemary", "basil", "parsley", "cilantro", "coriander", "dill",
+  "mint", "sage", "bay", "chive", "tarragon", "cayenne", "allspice", "cardamom", "clove", "msg",
+]);
+const POWDER_ONLY = new Set(["garlic", "onion", "chili", "chilli", "ginger", "mustard", "curry"]);
+const NEGLIGIBLE_EXTRA = new Set([
+  "and", "or", "of", "to", "taste", "a", "pinch", "dash", "ground", "dried", "fresh", "freshly", "black", "white",
+  "sea", "kosher", "table", "flaky", "cracked", "smoked", "cold", "warm", "boiling", "lukewarm", "leaf", "leave",
+  "sprig", "chopped", "minced", "for", "garnish", "italian", "mixed", "powder", "flake",
+]);
+
+export function isNegligibleIngredient(name: string): boolean {
+  const words = name
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .split(/[^a-z]+/)
+    .filter(Boolean)
+    .map((word) => (word.length > 3 && word.endsWith("s") && !word.endsWith("ss") ? word.slice(0, -1) : word));
+  const powder = words.includes("powder");
+  let core = 0;
+  for (const word of words) {
+    if (NEGLIGIBLE_CORE.has(word) || (powder && POWDER_ONLY.has(word))) core += 1;
+    else if (!NEGLIGIBLE_EXTRA.has(word)) return false;
+  }
+  return core > 0;
+}
+
+// Indexes of the ingredients the threshold is measured over.
+export function relevantIndexes(ingredients: IngredientInput[]): number[] {
+  return ingredients.flatMap((item, index) => (isNegligibleIngredient(item.name) ? [] : [index]));
+}
+
+// How many non-negligible ingredients have a numeric amount at all. If even
+// these are not enough, the USDA lookup is skipped.
 export function measuredCount(ingredients: IngredientInput[]): number {
-  return ingredients.filter((item) => parseIngredientAmount(item.quantity, item.unit) !== null).length;
+  return ingredients.filter(
+    (item) => !isNegligibleIngredient(item.name) && parseIngredientAmount(item.quantity, item.unit) !== null,
+  ).length;
 }

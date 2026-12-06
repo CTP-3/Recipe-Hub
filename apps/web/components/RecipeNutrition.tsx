@@ -4,15 +4,18 @@
 // - useRecipeNutrition: loads a USDA match per ingredient from
 //   POST /api/nutrition/recipe, once, for signed-in users, and only when
 //   enough ingredients have amounts to reach the estimate threshold.
-// - NutritionCard: "Nutrition · estimate per serving" with kcal, protein,
-//   carbs and fat. It renders nothing unless an estimate exists
-//   (hasEnoughForEstimate): no empty card, no placeholder, no error box.
+// - NutritionCard: "Nutrition · estimate per serving" (or "estimate · whole
+//   recipe" when servings are unknown) with kcal, protein, carbs and fat, and
+//   "Based on 6 of 10 ingredients" (salt, spices, herbs and water left out).
+//   It renders nothing unless an estimate exists (hasEnoughForEstimate): no
+//   empty card, no placeholder, no error box.
 import { useEffect, useState } from "react";
 import {
   divideMacros,
   hasEnoughForEstimate,
   measuredCount,
   recipeTotals,
+  relevantIndexes,
   type ClientFood,
   type IngredientInput,
   type Macros,
@@ -44,7 +47,8 @@ const formatGrams = (value: number) => `${value < 10 ? Math.round(value * 10) / 
 // lookup failed, or when it was never needed.
 export function useRecipeNutrition(ingredients: IngredientInput[], enabled: boolean) {
   const key = JSON.stringify(ingredients.map((item) => item.name));
-  const worthLooking = enabled && hasEnoughForEstimate(measuredCount(ingredients), ingredients.length);
+  const worthLooking =
+    enabled && hasEnoughForEstimate(measuredCount(ingredients), relevantIndexes(ingredients).length);
   const [foods, setFoods] = useState<Array<ClientFood | null> | null>(null);
 
   useEffect(() => {
@@ -73,25 +77,37 @@ export function useRecipeNutrition(ingredients: IngredientInput[], enabled: bool
   return foods;
 }
 
-// The per-serving estimate, or null when there is not enough to estimate.
-// Without known servings it is the whole batch, scaled by the stepper.
+export type NutritionEstimate = { macros: Macros; label: string; counted: number; total: number };
+
+// The estimate, or null when there is not enough to estimate. `counted` of
+// `total` are the non-negligible ingredients that converted to grams.
+// With known servings it is per serving. Without them it is the whole recipe
+// (times the stepper's batch count): servings are never guessed, and nothing
+// is divided by a missing or zero value.
 export function nutritionEstimate(
   ingredients: IngredientInput[],
   foods: Array<ClientFood | null> | null,
   baseServings: number | null,
   count: number,
-): { macros: Macros; label: string } | null {
+): NutritionEstimate | null {
   if (!foods) return null;
   const totals = recipeTotals(ingredients, foods);
-  if (!hasEnoughForEstimate(totals.counted.length, ingredients.length)) return null;
-  if (baseServings) return { macros: divideMacros(totals.total, baseServings), label: "estimate per serving" };
-  return { macros: divideMacros(totals.total, 1 / count), label: `estimate for ${count}× batch` };
+  const relevant = relevantIndexes(ingredients);
+  const counted = totals.counted.filter((index) => relevant.includes(index)).length;
+  if (!hasEnoughForEstimate(counted, relevant.length)) return null;
+  const share = { counted, total: relevant.length };
+  if (baseServings !== null && Number.isFinite(baseServings) && baseServings > 0) {
+    return { macros: divideMacros(totals.total, baseServings), label: "estimate per serving", ...share };
+  }
+  const batches = Number.isFinite(count) && count > 0 ? count : 1;
+  const macros = batches === 1 ? totals.total : divideMacros(totals.total, 1 / batches);
+  return { macros, label: batches === 1 ? "estimate · whole recipe" : `estimate · whole recipe × ${batches}`, ...share };
 }
 
 // The green Nutrition card with four columns; nothing without an estimate.
-export function NutritionCard({ estimate }: { estimate: { macros: Macros; label: string } | null }) {
+export function NutritionCard({ estimate }: { estimate: NutritionEstimate | null }) {
   if (!estimate) return null;
-  const { macros, label } = estimate;
+  const { macros, label, counted, total } = estimate;
   const columns = [
     [formatKcal(macros.calories), "kcal"],
     [formatGrams(macros.protein), "protein"],
@@ -114,7 +130,10 @@ export function NutritionCard({ estimate }: { estimate: { macros: Macros; label:
           </div>
         ))}
       </dl>
-      <p className="sr-only">Estimate from USDA FoodData Central.</p>
+      <p className="mt-2 text-sm text-ink-soft">
+        Based on {counted} of {total} ingredient{total === 1 ? "" : "s"}
+      </p>
+      <p className="sr-only">Estimate from USDA FoodData Central; salt, spices, herbs and water are not counted.</p>
     </section>
   );
 }
