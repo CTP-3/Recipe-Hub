@@ -28,13 +28,17 @@ extraction pipeline.
   `internal` network with no internet route; `egress` exists only so the
   services that call third-party APIs can reach them.
 - Every service: `platform: linux/amd64`, `restart: unless-stopped`
-  (`migrate`: no), `no-new-privileges`, logs capped at 5 × 10 MB.
+  (`migrate`: no), `no-new-privileges`, at most 512 processes, logs capped
+  at 5 × 10 MB, and a memory limit (`*_MEM_LIMIT`; defaults: Panoscribe
+  4 GB; web, extraction API and Postgres 1 GB; worker, migrate and Azurite
+  512 MB; proxy 256 MB). Every long-running service has a healthcheck
+  (proxy → Caddy admin endpoint, Azurite → its blob port).
 - Images we build use exact base tags, run as a non-root user (`node`,
   uid 10001 `app`) and define a `HEALTHCHECK`: web → `GET /api/health`,
   extraction API → `GET /healthz`, worker → a heartbeat file written every
   30 s (`WORKER_HEARTBEAT_FILE`). The worker, migrate and extraction API run
   with a read-only root filesystem.
-- Start order: postgres healthy → migrate completed → web and worker;
+- Start order: postgres healthy → migrate completed, azurite healthy → web and worker;
   panoscribe healthy → recipe-api healthy → web and worker; web healthy →
   proxy.
 

@@ -8,7 +8,7 @@ recipe service then uses the configured Classroom AI endpoint to turn that
 evidence into a recipe.
 
 **Production hosting:** one Linux server with Docker Compose behind Caddy —
-see [Deploy](#deploy).
+see [Deploy to the Azure VM](#deploy-to-the-azure-vm).
 
 ## What you need
 
@@ -168,50 +168,101 @@ cd services/recipe-extraction
 ../../.venv/bin/python -m unittest test_main tests.test_nutrition tests.test_api_routes tests.test_security
 ```
 
-## Deploy
+## Deploy to the Azure VM
 
-Recipe Hub runs on one linux/amd64 server as a Docker Compose stack. Only the
+Recipe Hub runs on one linux/amd64 VM as a Docker Compose stack. Only the
 Caddy reverse proxy is reachable from the internet; it gets HTTPS
 certificates automatically. The contract is in
 [docs/specs/deploy.md](docs/specs/deploy.md) and the decision in
 [ADR-0012](docs/adr/0012-own-server-compose-deploy.md).
 
-**Server needs:** Docker Engine with the Compose plugin, 4+ CPU cores, 8 GB
-RAM (Panoscribe's speech model), 30 GB disk, ports 80 and 443 open, and a
-domain whose DNS points at the server.
+**VM:** Ubuntu 24.04 LTS, x64 (not Arm), 4+ vCPUs, 8 GB RAM (e.g.
+Standard_D4s_v5 / B4ms), 64 GB disk, a static public IP, and a domain whose
+DNS A record points at that IP.
 
-1. **Get the code** on the server (e.g. `git clone` into `/opt/recipe-hub`).
-2. **Configure:**
+1. **Network security group:** allow inbound 22 (SSH, from your IP only),
+   80 and 443 (TCP and UDP). Deny everything else. Docker bypasses `ufw`,
+   which is why the compose file publishes only the proxy's 80/443 and
+   nothing else.
+2. **Install Docker** (on the VM):
    ```sh
-   cd deploy
-   cp .env.example .env
-   chmod 600 .env
+   curl -fsSL https://get.docker.com | sudo sh
+   sudo usermod -aG docker $USER   # log out and back in
+   docker compose version
+   ```
+3. **Get the code:**
+   ```sh
+   sudo mkdir -p /opt/recipe-hub && sudo chown $USER /opt/recipe-hub
+   git clone <repo URL> /opt/recipe-hub && cd /opt/recipe-hub
+   git checkout <release tag or commit>
+   ```
+4. **Panoscribe image (amd64).** The published image is arm64 only. Build
+   it on the VM (amd64 natively; see [Build Panoscribe](#3-build-panoscribe-once)
+   for the checkout and the `--extra api` edit), then pin it by ID:
+   ```sh
+   docker build -t panoscribe-api:prod ~/panoscribe
+   docker image inspect panoscribe-api:prod --format '{{.Id}}'
+   ```
+   Or build elsewhere with `docker buildx build --platform linux/amd64
+   --push -t <registry>/panoscribe-api:<tag> .` and use
+   `<registry>/panoscribe-api@sha256:<digest>`.
+5. **Configure:**
+   ```sh
+   cd /opt/recipe-hub/deploy
+   cp .env.example .env && chmod 600 .env
    ```
    Fill in every value (`openssl rand -hex 32` for `POSTGRES_PASSWORD`,
-   `openssl rand -base64 32` for `AUTH_SECRET`). In Google Cloud Console add
-   the redirect URI `https://<your domain>/api/auth/callback/google`.
-   `PANOSCRIBE_IMAGE` must be a linux/amd64 Panoscribe image pinned by
-   digest.
-3. **Start:**
+   `openssl rand -base64 32` for `AUTH_SECRET`; `PANOSCRIBE_IMAGE` from
+   step 4; `ADMIN_EMAILS` for who may unpublish). In Google Cloud Console
+   add the redirect URI `https://<your domain>/api/auth/callback/google`.
+   A missing required value stops `docker compose` with its name.
+6. **Start:**
    ```sh
    docker compose up -d --build
-   docker compose ps          # every service "healthy"; migrate "exited (0)"
+   docker compose ps     # every service "healthy"; migrate "exited (0)"
    ```
-   Migrations run automatically before the web app and worker start.
-4. **Check:** open `https://<your domain>`; `curl -I
-   https://<your domain>/api/health` returns 200.
+   Migrations run automatically (the `migrate` service) before the web app
+   and worker start; each migration is one transaction.
+7. **Check:** `curl -I https://<your domain>/api/health` returns 200, and
+   from another machine only 80 and 443 answer (`nmap -Pn <your domain>`).
 
-**Update:** `git pull && docker compose up -d --build` (in `deploy/`). Jobs
-in progress resume from the queue.
+**Update:**
+```sh
+cd /opt/recipe-hub && git fetch && git checkout <new tag or commit>
+cd deploy
+docker compose exec -T postgres pg_dump -U recipehub -Fc recipehub > ~/backups/recipehub-pre-update-$(date +%F).dump
+docker compose up -d --build
+```
+Jobs in progress resume from the queue.
 
-**Logs:** `docker compose logs -f web worker recipe-api`.
+**Rollback:** check out the previous tag or commit and run
+`docker compose up -d --build` again. Migrations only move forward; if the
+release you are leaving applied a migration the old code cannot run
+against, restore the backup taken before the update (below) first.
+
+**Logs:** `docker compose logs -f --tail=200 web worker recipe-api`
+(also `proxy`, `migrate`, `panoscribe-api`, `postgres`). Each container
+keeps at most 5 × 10 MB of JSON logs under `/var/lib/docker/containers/`.
 
 **Backups:** the data lives in the `postgres-data` and `azurite-data`
-volumes. For example, nightly:
-`docker compose exec -T postgres pg_dump -U recipehub recipehub | gzip > backup-$(date +%F).sql.gz`.
+volumes. Database dump (run nightly from cron, and before every update):
+```sh
+cd /opt/recipe-hub/deploy
+docker compose exec -T postgres pg_dump -U recipehub -Fc recipehub > ~/backups/recipehub-$(date +%F).dump
+```
+Restore into a running stack:
+```sh
+docker compose stop web worker
+docker compose exec -T postgres pg_restore -U recipehub -d recipehub --clean --if-exists < ~/backups/recipehub-<date>.dump
+docker compose start web worker
+```
+Copy dumps off the VM (e.g. `az storage blob upload`). Uploaded covers live
+in `azurite-data`; back it up with
+`docker run --rm -v recipe-hub_azurite-data:/data -v ~/backups:/b alpine tar czf /b/azurite-$(date +%F).tgz -C /data .`.
 
-**Firewall:** allow only 22 (SSH), 80 and 443. Docker publishes nothing
-else.
+**Memory:** each service has a `mem_limit` (Panoscribe 4 GB, web, recipe
+API and Postgres 1 GB, the rest 512 MB or less), overridable in `.env`
+(`*_MEM_LIMIT`).
 
 ## More information
 

@@ -14,6 +14,7 @@ x-defaults: &defaults
   platform: linux/amd64
   restart: unless-stopped
   init: true
+  pids_limit: 512
   security_opt:
     - no-new-privileges:true
   logging:
@@ -32,6 +33,12 @@ services:
   proxy:
     <<: *defaults
     image: caddy:2.11.9-alpine
+    mem_limit: ${PROXY_MEM_LIMIT:-256m}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     ports:
       - "80:80"
       - "443:443"
@@ -54,6 +61,7 @@ services:
       dockerfile: Dockerfile
       target: web
     image: recipe-hub-web:local
+    mem_limit: ${WEB_MEM_LIMIT:-1g}
     environment:
       DATABASE_URL: *database-url
       PG_POOL_MAX: ${PG_POOL_MAX:-10}
@@ -77,7 +85,7 @@ services:
       migrate:
         condition: service_completed_successfully
       azurite:
-        condition: service_started
+        condition: service_healthy
       recipe-api:
         condition: service_healthy
 
@@ -88,6 +96,7 @@ services:
       dockerfile: Dockerfile
       target: worker
     image: recipe-hub-worker:local
+    mem_limit: ${WORKER_MEM_LIMIT:-512m}
     read_only: true
     tmpfs:
       - /tmp
@@ -103,7 +112,7 @@ services:
       migrate:
         condition: service_completed_successfully
       azurite:
-        condition: service_started
+        condition: service_healthy
       recipe-api:
         condition: service_healthy
 
@@ -116,6 +125,7 @@ services:
       dockerfile: Dockerfile
       target: migrate
     image: recipe-hub-migrate:local
+    mem_limit: 512m
     read_only: true
     tmpfs:
       - /tmp
@@ -131,6 +141,7 @@ services:
     build:
       context: ../services/recipe-extraction
     image: recipe-hub-recipe-api:local
+    mem_limit: ${RECIPE_API_MEM_LIMIT:-1g}
     read_only: true
     tmpfs:
       - /tmp
@@ -154,6 +165,8 @@ services:
     <<: *defaults
     # Must be a linux/amd64 build pinned by digest, e.g. name@sha256:...
     image: ${PANOSCRIBE_IMAGE:?set PANOSCRIBE_IMAGE to an amd64 Panoscribe image pinned by digest}
+    # The speech model (Whisper small, int8 on CPU) and OCR need ~3 GB.
+    mem_limit: ${PANOSCRIBE_MEM_LIMIT:-4g}
     command: ["serve", "--host", "0.0.0.0", "--port", "9000"]
     environment:
       PANO_WHISPER_DEVICE: cpu
@@ -174,6 +187,7 @@ services:
   postgres:
     <<: *defaults
     image: postgres:17.12-alpine3.23
+    mem_limit: ${POSTGRES_MEM_LIMIT:-1g}
     environment:
       POSTGRES_USER: recipehub
       POSTGRES_DB: recipehub
@@ -191,6 +205,12 @@ services:
   azurite:
     <<: *defaults
     image: mcr.microsoft.com/azure-storage/azurite:3.38.0
+    mem_limit: ${AZURITE_MEM_LIMIT:-512m}
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('net').connect(10000, '127.0.0.1').on('connect', () => process.exit(0)).on('error', () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     command:
       - azurite
       - --blobHost
