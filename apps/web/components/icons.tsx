@@ -133,4 +133,28 @@ export const VideoIcon = (p: IconProps) => (
 export const LogInIcon = (p: IconProps) => (
   <Icon {...p}><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" /><polyline points="10 17 15 12 10 7" /><line x1="15" x2="3" y1="12" y2="12" /></Icon>
 );
+export const PancakesIcon = (p: IconProps) => (
+  <Icon {...p}><ellipse cx="12" cy="8" rx="9" ry="3" /><path d="M3 8v3c0 1.66 4 3 9 3s9-1.34 9-3V8" /><path d="M3 11v3c0 1.66 4 3 9 3s9-1.34 9-3v-3" /><path d="M3 14v3c0 1.66 4 3 9 3s9-1.34 9-3v-3" /></Icon>
+);
+export const AppleIcon = (p: IconProps) => (
+  <Icon {...p}><path d="M12 6.528V3a1 1 0 0 1 1-1" /><path d="M18.237 21A15 15 0 0 0 22 11a6 6 0 0 0-10-4.472A6 6 0 0 0 2 11a15.1 15.1 0 0 0 3.763 10 3 3 0 0 0 3.648.648 5.5 5.5 0 0 1 5.178 0A3 3 0 0 0 18.237 21" /></Icon>
+);
+export const CarrotIcon = (p: IconProps) => (
+  <Icon {...p}><path d="M2.27 21.7s9.87-3.5 12.73-6.36a4.5 4.5 0 0 0-6.36-6.37C5.77 11.84 2.27 21.7 2.27 21.7zM8.64 14l-2.05-2.04M15.34 15l-2.46-2.46" /><path d="M22 9s-1.33-2-3.5-2C16.86 7 15 9 15 9s1.33 2 3.5 2S22 9 22 9z" /><path d="M15 2s-2 1.33-2 3.5S15 9 15 9s2-1.84 2-3.5C17 3.33 15 2 15 2z" /></Icon>
+);
+export const BreadIcon = (p: IconProps) => (
+  <Icon {...p}><path d="M5 11a4 4 0 0 1 0-8h14a4 4 0 0 1 0 8v8a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z" /><path d="M9 7h6" /></Icon>
+);
+export const FishIcon = (p: IconProps) => (
+  <Icon {...p}><path d="M6.5 12c.94-3.46 4.94-6 8.5-6 3.56 0 6.06 2.54 7 6-.94 3.47-3.44 6-7 6s-7.56-2.53-8.5-6Z" /><path d="M18 12v.5" /><path d="M16 17.93a9.77 9.77 0 0 1 0-11.86" /><path d="M7 10.67C7 8 5.58 5.97 2.73 5.5c-1 1.5-1 5 .23 6.5-1.24 1.5-1.24 5-.23 6.5C5.58 18.03 7 16 7 13.33" /></Icon>
+);
+export const EggIcon = (p: IconProps) => (
+  <Icon {...p}><path d="M12 22c6.23-.05 7.87-5.57 7.5-10-.36-4.34-3.95-9.96-7.5-10-3.55.04-7.14 5.66-7.5 10-.37 4.43 1.27 9.95 7.5 10z" /></Icon>
+);
+export const PizzaIcon = (p: IconProps) => (
+  <Icon {...p}><path d="M15 11h.01" /><path d="M11 15h.01" /><path d="M16 16h.01" /><path d="m2 16 20 6-6-20A20 20 0 0 0 2 16" /><path d="M5.71 17.11a17.04 17.04 0 0 1 11.4-11.4" /></Icon>
+);
+export const CoffeeIcon = (p: IconProps) => (
+  <Icon {...p}><path d="M10 2v2" /><path d="M14 2v2" /><path d="M6 2v2" /><path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1" /></Icon>
+);
 export const ChevronLeftIcon = BackIcon;

@@ -8,7 +8,10 @@ import { z } from "zod";
 
 // The icon keys a cookbook may use; "book" is the default. The database has
 // the same list as a CHECK constraint.
-export const COOKBOOK_ICONS = ["book", "utensils", "soup", "leaf", "cake", "flame", "quick", "heart"] as const;
+export const COOKBOOK_ICONS = [
+  "book", "utensils", "soup", "leaf", "cake", "flame", "quick", "heart",
+  "pancakes", "apple", "carrot", "bread", "fish", "egg", "pizza", "coffee",
+] as const;
 export type CookbookIcon = (typeof COOKBOOK_ICONS)[number];
 
 // A cookbook name: trimmed, 1-60 characters.

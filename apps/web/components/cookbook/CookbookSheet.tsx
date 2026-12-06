@@ -98,13 +98,14 @@ export default function CookbookSheet({
                   key={key}
                   type="button"
                   aria-pressed={selected}
+                  aria-label={label}
+                  title={label}
                   onClick={() => setIcon(key)}
-                  className={`relative flex min-h-[4.5rem] flex-col items-center justify-center gap-1.5 rounded-[18px] border-[1.5px] px-1 py-3 text-sm font-bold ${
+                  className={`relative flex aspect-square min-h-11 items-center justify-center rounded-[18px] border-[1.5px] ${
                     selected ? "border-brand bg-sage-soft" : "border-line bg-paper hover:bg-sage-soft/50"
                   }`}
                 >
                   <Icon width={26} height={26} aria-hidden="true" />
-                  {label}
                   {selected && (
                     <span
                       aria-hidden="true"

@@ -1,10 +1,14 @@
-// The eight cookbook icons, keyed the way the database stores them, in
-// picker order (4x2). "book" is the default. Labels are what the picker and
-// screen readers show.
+// The 16 cookbook icons, keyed the way the database stores them, in picker
+// order (4x4). "book" is the default. Labels are not shown; they are the
+// tiles' accessible names.
 import type { ComponentType, SVGProps } from "react";
-import { BookIcon, CakeIcon, ClockIcon, FlameIcon, HeartIcon, LeafIcon, SoupIcon, UtensilsIcon } from "../icons";
+import type { CookbookIcon } from "@project/domain";
+import {
+  AppleIcon, BookIcon, BreadIcon, CakeIcon, CarrotIcon, ClockIcon, CoffeeIcon, EggIcon, FishIcon, FlameIcon,
+  HeartIcon, LeafIcon, PancakesIcon, PizzaIcon, SoupIcon, UtensilsIcon,
+} from "../icons";
 
-export type CookbookIconKey = "book" | "utensils" | "soup" | "leaf" | "cake" | "flame" | "quick" | "heart";
+export type CookbookIconKey = CookbookIcon;
 
 export const COOKBOOK_ICON_OPTIONS: Array<{
   key: CookbookIconKey;
@@ -19,6 +23,14 @@ export const COOKBOOK_ICON_OPTIONS: Array<{
   { key: "flame", label: "Spicy", Icon: FlameIcon },
   { key: "quick", label: "Quick", Icon: ClockIcon },
   { key: "heart", label: "Favorites", Icon: HeartIcon },
+  { key: "pancakes", label: "Pancakes", Icon: PancakesIcon },
+  { key: "apple", label: "Apple", Icon: AppleIcon },
+  { key: "carrot", label: "Carrot", Icon: CarrotIcon },
+  { key: "bread", label: "Bread", Icon: BreadIcon },
+  { key: "fish", label: "Fish", Icon: FishIcon },
+  { key: "egg", label: "Egg", Icon: EggIcon },
+  { key: "pizza", label: "Pizza", Icon: PizzaIcon },
+  { key: "coffee", label: "Coffee", Icon: CoffeeIcon },
 ];
 
 // The icon component for a stored key (unknown keys show the book).

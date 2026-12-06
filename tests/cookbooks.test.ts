@@ -1,6 +1,6 @@
 // Cookbooks end to end: the /api/cookbooks routes and PATCH
 // /api/recipes/saved/:id on an in-memory PGlite database with only the session
-// mocked. Covers creation (icon defaults to "book", only the eight icon keys
+// mocked. Covers creation (icon defaults to "book", only the 16 icon keys
 // are accepted), editing the name and icon, duplicate names, recipe counts and
 // book pages, moving recipes in and out, owner scoping (404 for anyone else's
 // cookbook or bookmark), and deleting a cookbook without deleting its recipes.
@@ -140,11 +140,13 @@ describe("cookbooks API", () => {
     expect((await call(routes.cookbook.DELETE, cookbook, "DELETE")).status).toBe(404);
   });
 
-  it("accepts only the eight icon keys and lets the owner change the icon", async () => {
+  it("accepts only the 16 icon keys and lets the owner change the icon", async () => {
     const soups = await createCookbook("Soups", "soup");
     expect(soups.status).toBe(201);
     expect(soups.json.cookbook.icon).toBe("soup");
     expect((await createCookbook("Bad icon", "skull")).status).toBe(400);
+    expect((await createCookbook("Pizza night", "pizza")).json.cookbook.icon).toBe("pizza");
+    expect((await createCookbook("Morning", "coffee")).json.cookbook.icon).toBe("coffee");
     expect((await createCookbook("Script", "<script>")).status).toBe(400);
 
     const id = soups.json.cookbook.id;
