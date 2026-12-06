@@ -131,8 +131,8 @@ type Props = {
   // The user's "Default servings" setting: the stepper starts here when the
   // recipe states its servings.
   defaultServings?: number | null;
-  // Stable id for "Add to list" (re-adding updates instead of duplicating);
-  // the button is hidden without one.
+  // The shared recipe's id for "Add to list" (its shopping list); the button
+  // is hidden without one.
   shoppingKey?: string;
 };
 
@@ -395,13 +395,7 @@ export default function RecipeDetail({
         >
           {shoppingKey && (
             <div className="shrink-0">
-              <AddToShoppingList
-                recipeKey={shoppingKey}
-                recipeTitle={title}
-                ingredients={recipe.ingredients}
-                factor={factor}
-                signedIn={signedIn}
-              />
+              <AddToShoppingList recipeId={shoppingKey} servings={count} signedIn={signedIn} />
             </div>
           )}
           {primaryAction && <div className="min-w-0 flex-1">{primaryAction}</div>}

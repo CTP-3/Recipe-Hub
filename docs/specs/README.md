@@ -57,7 +57,7 @@ store issue state. See [CONTRIBUTING](../../CONTRIBUTING.md) for the full arc.
 | [share-link-create](recipes/share-link-create.md) | feature | Create from a pasted/shared TikTok link or upload, clipboard offer, processing screen, cancel, not-a-recipe screen | — |
 | [video-recipes](recipes/video-recipes.md) | feature | One shared recipe per video, automatic Explore publishing, admin unpublish, new-recipe limit, cover images, bookmarks, not-a-recipe rejection, cancel | — |
 | [nutrition-lookup](recipes/nutrition-lookup.md) | feature | USDA matches per recipe and the per-serving Nutrition card above a counted-share threshold | 0009 |
-| [shopping-list](recipes/shopping-list.md) | feature | Shop: a merged, per-user shopping list from recipes and hand-typed items | 0009 |
+| [shopping-list](recipes/shopping-list.md) | feature | Shop: one shopping list per recipe, scaled to the chosen servings | 0009 |
 ### Account (`account/`)
 
 | Doc | Type | What it covers | Key ADRs |

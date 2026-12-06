@@ -1,6 +1,6 @@
-// Client helpers for the shopping list: turning a recipe's ingredients into
-// list items scaled to the servings stepper, formatting amounts and units
-// for display, and parsing typed amounts.
+// Shopping-list helpers (used by the list routes and the Shop screen):
+// turning a recipe's ingredients into list items scaled to the servings,
+// formatting amounts and units for display, and parsing typed amounts.
 import { formatAmount, parseAmount, splitLeadingAmount } from "./scale-quantity";
 
 export type ShoppingInput = { name: string; quantity: number | null; unit: string | null };
@@ -45,7 +45,8 @@ export function toShoppingInput(item: IngredientLike, factor: number): ShoppingI
   const name = clip(item.name ?? item.item ?? "", MAX_NAME);
   if (!name) return null;
   let quantity: number | null = null;
-  let unit = item.unit?.trim() || null;
+  // Stored units are normalized ("fl_oz"); lists show the readable form.
+  let unit = item.unit?.trim().replace(/^fl_oz$/, "fl oz") || null;
   if (typeof item.quantity === "number" && Number.isFinite(item.quantity) && item.quantity > 0) {
     quantity = item.quantity;
   } else if (typeof item.quantity === "string") {

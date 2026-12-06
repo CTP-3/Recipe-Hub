@@ -32,7 +32,7 @@ export async function updateAccountSettings(userId: string, patch: AccountSettin
 }
 
 // Deletes the user and all their data in one transaction: recipes they made
-// (with the jobs behind them), bookmarks, cookbooks, shopping list, sessions
+// (with the jobs behind them), bookmarks, cookbooks, shopping lists, sessions
 // and sign-in links (the last five cascade from the user). Returns the blob
 // keys (cover images, uploads) for the caller to delete from storage.
 export async function deleteAccount(userId: string) {

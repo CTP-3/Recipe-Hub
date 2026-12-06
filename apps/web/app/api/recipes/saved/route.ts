@@ -12,6 +12,7 @@ import {
   saveRecipeForUser,
   savedRecipePayloadSchema,
 } from "@project/domain";
+import { baseServings } from "../../../../lib/scale-quantity";
 import { totalMinutes } from "../../../../lib/recipe-minutes";
 
 // Builds the standard { error: { code, message } } JSON response.
@@ -59,6 +60,13 @@ export async function GET() {
         return {
           id: saved.id,
           title: saved.title,
+          // The shared recipe a shopping list can belong to (null for an
+          // old saved copy with none), and its stated servings.
+          generatedRecipeId: saved.generatedRecipe?.id ?? null,
+          servings:
+            recipe && typeof recipe === "object" && !Array.isArray(recipe) && "servings" in recipe
+              ? baseServings(recipe.servings as string | number | null)
+              : null,
           sourceVideo: saved.sourceVideo,
           createdAt: saved.createdAt,
           cookbookId: saved.cookbookId,

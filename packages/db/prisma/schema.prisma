@@ -26,7 +26,7 @@ model User {
   recipes       Recipe[]
   savedRecipes  SavedRecipe[]
   nutritionMappings NutritionMapping[]
-  shoppingItems ShoppingItem[]
+  shoppingLists ShoppingList[]
   units         String    @default("us")
   defaultServings Int?
   generatedRecipes GeneratedRecipe[]
@@ -174,6 +174,7 @@ model GeneratedRecipe {
   videoSource     VideoSource      @relation(fields: [videoSourceId], references: [id], onDelete: Cascade)
   owner           User?            @relation(fields: [ownerId], references: [id], onDelete: SetNull)
   bookmarks       SavedRecipe[]
+  shoppingLists   ShoppingList[]
 
   @@index([visibility, createdAt])
   @@index([ownerId, createdAt])
@@ -268,40 +269,33 @@ model NutritionMapping {
   @@index([nutritionReferenceId])
 }
 
-// Shopping list: one row per ingredient name + unit for a user, with the
-// recipes that contributed to it. See docs/specs/recipes/shopping-list.md.
-model ShoppingItem {
-  id             String   @id @default(cuid())
-  userId         String
-  name           String
-  normalizedName String
-  // Normalized unit ("tbsp", "clove"), or null for none.
-  unit           String?
-  // unit ?? "", so the unique key also covers rows without a unit.
-  unitKey        String   @default("")
-  quantity       Float?
-  checked        Boolean  @default(false)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+// One shopping list per user and recipe (docs/specs/recipes/shopping-list.md).
+// Its name is the recipe's title; servings is what the list was made for.
+model ShoppingList {
+  id        String             @id @default(cuid())
+  userId    String             @map("user_id")
+  recipeId  String             @map("recipe_id")
+  servings  Int
+  createdAt DateTime           @default(now()) @map("created_at")
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recipe    GeneratedRecipe    @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  items     ShoppingListItem[]
 
-  user    User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
-  sources ShoppingItemSource[]
-
-  @@unique([userId, normalizedName, unitKey])
-  @@index([userId, checked])
+  @@unique([userId, recipeId])
+  @@index([userId, createdAt])
+  @@map("shopping_lists")
 }
 
-// One recipe's share of a ShoppingItem. Re-adding the recipe replaces it.
-model ShoppingItemSource {
-  id          String   @id @default(cuid())
-  itemId      String
-  recipeKey   String
-  recipeTitle String
-  quantity    Float?
-  createdAt   DateTime @default(now())
+model ShoppingListItem {
+  id        String       @id @default(cuid())
+  listId    String       @map("list_id")
+  name      String
+  quantity  Float?
+  unit      String?
+  checked   Boolean      @default(false)
+  createdAt DateTime     @default(now()) @map("created_at")
+  list      ShoppingList @relation(fields: [listId], references: [id], onDelete: Cascade)
 
-  item ShoppingItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
-
-  @@unique([itemId, recipeKey])
-  @@index([recipeKey])
+  @@index([listId, checked])
+  @@map("shopping_items")
 }

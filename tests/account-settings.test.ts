@@ -55,15 +55,26 @@ describe("account settings", () => {
 
   it("deletes the account and its data, and nobody else's", async () => {
     await prisma.cookbook.create({ data: { userId: "settings-user", name: "Mine" } });
-    await prisma.shoppingItem.create({
-      data: { userId: "settings-user", name: "rice", normalizedName: "rice" },
+    const source = await prisma.videoSource.create({
+      data: { sourceType: "LINK", platform: "tiktok", videoId: "9001", sourceHash: "settings-shop", status: "READY" },
     });
+    const recipe = await prisma.generatedRecipe.create({
+      data: { videoSourceId: source.id, title: "Rice", recipe: { title: "Rice" }, visibility: "PUBLIC" },
+    });
+    for (const userId of ["settings-user", "bystander"]) {
+      await prisma.shoppingList.create({
+        data: { userId, recipeId: recipe.id, servings: 2, items: { create: { name: "rice" } } },
+      });
+    }
     await prisma.cookbook.create({ data: { userId: "bystander", name: "Theirs" } });
 
     expect((await route.DELETE()).status).toBe(204);
     await expect(prisma.user.findUnique({ where: { id: "settings-user" } })).resolves.toBeNull();
     await expect(prisma.cookbook.count({ where: { userId: "settings-user" } })).resolves.toBe(0);
-    await expect(prisma.shoppingItem.count({ where: { userId: "settings-user" } })).resolves.toBe(0);
+    await expect(prisma.shoppingList.count({ where: { userId: "settings-user" } })).resolves.toBe(0);
+    await expect(prisma.shoppingListItem.count({ where: { list: { userId: "settings-user" } } })).resolves.toBe(0);
+    await expect(prisma.shoppingListItem.count({ where: { list: { userId: "bystander" } } })).resolves.toBe(1);
+    await expect(prisma.generatedRecipe.count({ where: { id: recipe.id } })).resolves.toBe(1);
     await expect(prisma.cookbook.count({ where: { userId: "bystander" } })).resolves.toBe(1);
     expect((await route.DELETE()).status).toBe(404);
   });

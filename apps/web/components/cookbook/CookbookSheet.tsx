@@ -1,7 +1,7 @@
 "use client";
 
 // "New cookbook" sheet (and "Edit cookbook" when `editing` is set): a Name
-// field, "Choose an icon · default is the book" with a 4x2 grid of icon tiles
+// field, "Choose an icon · default is the book" with a 4x4 grid of icon-only tiles
 // (real buttons with aria-pressed; the chosen one has an emerald border,
 // sage-light fill and a check badge), and the primary button. Creates with
 // POST /api/cookbooks or saves with PATCH /api/cookbooks/:id.
