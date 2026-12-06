@@ -5,10 +5,12 @@
 // USDA Foundation / SR Legacy / FNDDS values are per 100 g; Branded values
 // are per label serving (kept only when that serving is in grams). An
 // ingredient counts toward the summary only when its amount converts to
-// grams: mass units directly, volume and count units through the food's own
-// USDA portion weights. Nothing is guessed: "to taste", unknown units or
-// foods without a matching portion are reported as not counted.
+// grams: mass units directly; volume and count units through the food's own
+// USDA portion weights, or failing that the approximate tables in
+// nutrition-densities.ts. "To taste", unknown units, and foods with neither
+// a portion nor a table entry are reported as not counted.
 
+import { gramsPerCount, gramsPerVolume } from "./nutrition-densities";
 import { parseIngredientAmount, type QuantityUnit } from "./parse-quantity";
 
 export type Macros = { calories: number; protein: number; carbs: number; fat: number };
@@ -147,11 +149,13 @@ const isVolumePortion = (portion: Portion) =>
 
 // Grams for an ingredient's quantity and unit (the unit may be inside the
 // quantity text, as older recipes store it: "2 tbsp", unit null), or null when
-// it cannot be converted without guessing.
+// it cannot be converted. USDA portion data wins; the ingredient `name` picks
+// a fallback from the approximate density/count tables.
 export function amountInGrams(
   quantity: string | number | null | undefined,
   unit: string | null | undefined,
   food: Pick<ClientFood, "portions">,
+  name = "",
 ): number | null {
   const parsed = parseIngredientAmount(quantity, unit);
   if (!parsed) return null;
@@ -169,14 +173,14 @@ export function amountInGrams(
       const portionMl = unitKey ? VOLUME_ML[unitKey as QuantityUnit] : undefined;
       if (portionMl) return (amount * volume * gramsPerOne(portion)) / portionMl;
     }
-    return null;
+    return gramsPerVolume(name, parsed.unit, amount);
   }
   // Counted things: "2 cloves", "1 large", "3" — use the matching USDA portion.
   const key = parsed.size ?? "";
   const countPortions = food.portions.filter((p) => !isVolumePortion(p));
   const named = !GENERIC_COUNT.has(key) ? countPortions.find((p) => new RegExp(`\\b${key}`).test(p.text)) : undefined;
   if (named) return amount * gramsPerOne(named);
-  if (!GENERIC_COUNT.has(key)) return null;
+  if (!GENERIC_COUNT.has(key)) return gramsPerCount(name, key, amount);
   // "1 large" uses USDA's large portion when it has one.
   const sized = ["large", "medium", "small"].includes(key)
     ? countPortions.find((p) => new RegExp(`\\b${key}\\b`).test(p.text))
@@ -186,7 +190,7 @@ export function amountInGrams(
     countPortions.find((p) => /\bmedium\b/.test(p.text)) ??
     countPortions.find((p) => /\b(whole|each|piece|item)\b/.test(p.text)) ??
     countPortions.find((p) => /\b(large|small)\b/.test(p.text));
-  return preferred ? amount * gramsPerOne(preferred) : null;
+  return preferred ? amount * gramsPerOne(preferred) : gramsPerCount(name, key || null, amount);
 }
 
 // Macros contributed by `grams` of `food`, or null if the food has no usable
@@ -214,7 +218,7 @@ export function recipeTotals(
   const skipped: number[] = [];
   ingredients.forEach((ingredient, index) => {
     const food = foods[index];
-    const grams = food ? amountInGrams(ingredient.quantity, ingredient.unit, food) : null;
+    const grams = food ? amountInGrams(ingredient.quantity, ingredient.unit, food, ingredient.name) : null;
     const macros = food && grams !== null ? macrosForGrams(food, grams) : null;
     if (!macros) {
       skipped.push(index);

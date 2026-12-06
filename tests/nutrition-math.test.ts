@@ -98,10 +98,24 @@ describe("amountInGrams", () => {
     expect(amountInGrams("1", "small", pepper)).toBe(119);
   });
 
+  it("falls back to the approximate tables only when USDA has no portion", () => {
+    // No portions (a Branded food): corn starch 8 g/tbsp, eggs 50 g each.
+    expect(amountInGrams("2 tbsp", null, { portions: [] }, "corn starch")).toBeCloseTo(16);
+    expect(amountInGrams("1/2 tsp", null, { portions: [] }, "salt")).toBeCloseTo(3);
+    expect(amountInGrams("1 cup", null, { portions: [] }, "all-purpose flour")).toBeCloseTo(124.8);
+    expect(amountInGrams("2", "count", { portions: [] }, "eggs")).toBe(100);
+    expect(amountInGrams("2 large", null, { portions: [] }, "eggs")).toBe(100);
+    expect(amountInGrams("3 cloves", null, { portions: [] }, "garlic")).toBe(9);
+    // USDA's own portion still wins over the table.
+    expect(amountInGrams("2", "tbsp", oliveOil, "olive oil")).toBeCloseTo(27);
+  });
+
   it("refuses to guess", () => {
     expect(amountInGrams("to taste", "", garlic)).toBeNull();
     expect(amountInGrams("2", "handfuls", garlic)).toBeNull();
     expect(amountInGrams("1", "tbsp", { portions: [] })).toBeNull();
+    expect(amountInGrams("1", "tbsp", { portions: [] }, "dragon fruit")).toBeNull();
+    expect(amountInGrams("2", "handfuls", garlic, "garlic")).toBeNull();
     expect(amountInGrams("1", "pcs", { portions: [{ amount: 1, text: "cup", grams: 100 }] })).toBeNull();
   });
 });
