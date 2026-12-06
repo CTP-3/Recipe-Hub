@@ -97,7 +97,7 @@ extraction pipeline.
 | Failure | What happens |
 |---|---|
 | A required variable is missing from `deploy/.env` | `docker compose` refuses to start and names it. |
-| A migration fails | `migrate` exits non-zero; web and worker do not start; the old containers (if any) keep running until removed. |
+| A migration fails | It is rolled back (each file runs in one transaction with its `_migrations` record), so nothing is half-applied; `migrate` exits non-zero; web and worker do not start; the old containers (if any) keep running until removed. |
 | Postgres down | `/api/health` returns 503 `db: "error"`; the web container turns unhealthy; the worker retries with backoff. |
 | Worker event loop stuck | Heartbeat goes stale; container reported unhealthy. |
 | Panoscribe or extraction API down | Jobs fail with a friendly message and can be retried; recipes and lists keep working. |
