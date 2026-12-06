@@ -37,6 +37,7 @@ from openai import OpenAI, OpenAIError
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
+from quantity import split_quantity_unit
 from nutrition import cached_search_ingredient, clean_ingredient_name, get_food_details
 from security import (
     MAX_OCR_TEXT_CHARS,
@@ -449,17 +450,23 @@ def map_recipe_to_legacy(recipe: Dict[str, Any]) -> Dict[str, Any]:
     """
     prep_minutes = recipe["prep_minutes"]
     cook_minutes = recipe["cook_minutes"]
-    ingredients = [
-        {
-            "name": item["item"],
-            "quantity": item["quantity"],
-            "unit": unit_without_repeat(item["quantity"], item["unit"]),
-            "estimated": item["estimated"],
-            "said": item["said"],
-            "notes": item["notes"],
-        }
-        for item in recipe["ingredients"]
-    ]
+    ingredients = []
+    for item in recipe["ingredients"]:
+        # "2 tbsp" becomes quantity 2 + unit "tbsp" so amounts can be scaled
+        # and converted; unreadable text ("to taste") is kept as written.
+        quantity, unit = split_quantity_unit(
+            item["quantity"], unit_without_repeat(item["quantity"], item["unit"])
+        )
+        ingredients.append(
+            {
+                "name": item["item"],
+                "quantity": quantity,
+                "unit": unit,
+                "estimated": item["estimated"],
+                "said": item["said"],
+                "notes": item["notes"],
+            }
+        )
     steps = [
         {"step": index, "instruction": instruction}
         for index, instruction in enumerate(recipe["steps"], start=1)

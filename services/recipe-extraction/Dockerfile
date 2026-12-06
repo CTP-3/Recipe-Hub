@@ -19,7 +19,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
-COPY --chown=root:root main.py nutrition.py security.py ./
+COPY --chown=root:root main.py nutrition.py security.py quantity.py ./
 
 USER app
 EXPOSE 8000

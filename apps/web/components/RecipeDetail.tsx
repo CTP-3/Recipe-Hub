@@ -87,7 +87,8 @@ export function describeIngredient(item: DetailIngredient, factor: number) {
   const scaled = String(
     scaleQuantity(typeof item.quantity === "string" ? item.quantity.trim() : (item.quantity as number), factor),
   );
-  const unit = known(item.unit ?? null) ? item.unit!.trim() : "";
+  // Stored units are normalized ("fl_oz"); show the readable form.
+  const unit = known(item.unit ?? null) ? item.unit!.trim().replace(/^fl_oz$/, "fl oz") : "";
   const amount = unit && !endsWithUnit(scaled, unit) ? `${scaled} ${unit}` : scaled;
   return { name, amount, estimated: item.estimated === true };
 }

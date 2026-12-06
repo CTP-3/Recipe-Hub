@@ -78,6 +78,13 @@ describe("amountInGrams", () => {
     expect(amountInGrams("1/2", "cups", oliveOil)).toBeCloseTo(108);
   });
 
+  it("reads a unit written inside the quantity text, as older recipes store it", () => {
+    expect(amountInGrams("2 tbsp", null, oliveOil)).toBeCloseTo(27);
+    expect(amountInGrams("800g", "g", oliveOil)).toBe(800);
+    expect(amountInGrams("1 1/2 cups", null, oliveOil)).toBeCloseTo(324);
+    expect(amountInGrams("2", "count", pepper)).toBe(238);
+  });
+
   it("derives density from another volume portion when the unit has none", () => {
     // 1 cup = 216 g, so 1 tsp (1/48 cup) = 4.5 g.
     expect(amountInGrams("1", "tsp", oliveOil)).toBeCloseTo(4.5, 1);

@@ -123,7 +123,7 @@ const UNIT_ALIASES: Record<string, string> = {
   liter: "l", litre: "l", l: "l",
   ounce: "oz", oz: "oz",
   pound: "lb", lb: "lb", lbs: "lb",
-  "fluid ounce": "fl oz", "fl oz": "fl oz",
+  "fluid ounce": "fl oz", "fl oz": "fl oz", fl_oz: "fl oz",
   pint: "pint", pt: "pint", quart: "quart", qt: "quart",
 };
 

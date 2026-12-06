@@ -9,6 +9,8 @@
 // USDA portion weights. Nothing is guessed: "to taste", unknown units or
 // foods without a matching portion are reported as not counted.
 
+import { parseIngredientAmount, type QuantityUnit } from "./parse-quantity";
+
 export type Macros = { calories: number; protein: number; carbs: number; fat: number };
 
 // A USDA portion reduced to what the maths needs: `amount` of the thing
@@ -129,55 +131,48 @@ export function parseAmount(value: string | number | null | undefined): number |
   return result !== null && result > 0 ? result : null;
 }
 
-const MASS_GRAMS: Record<string, number> = {
-  g: 1, gram: 1, kg: 1000, kilogram: 1000, mg: 0.001, oz: 28.3495, ounce: 28.3495, lb: 453.592, pound: 453.592,
+const MASS_GRAMS: Partial<Record<QuantityUnit, number>> = { g: 1, kg: 1000, oz: 28.3495, lb: 453.592 };
+const VOLUME_ML: Partial<Record<QuantityUnit, number>> = {
+  ml: 1, l: 1000, tsp: 4.929, tbsp: 14.787, cup: 236.588, fl_oz: 29.574,
 };
-const VOLUME_ML: Record<string, number> = {
-  ml: 1, milliliter: 1, millilitre: 1, l: 1000, liter: 1000, litre: 1000, cup: 236.588, tbsp: 14.787,
-  tablespoon: 14.787, tsp: 4.929, teaspoon: 4.929, "fl oz": 29.574, "fluid ounce": 29.574, pint: 473.176, quart: 946.353,
-};
-// Words that may name a volume unit inside a USDA portion description.
+// Words that name each volume unit inside a USDA portion description.
 const VOLUME_WORDS: Record<string, string[]> = {
-  cup: ["cup"], tbsp: ["tbsp", "tablespoon"], tablespoon: ["tbsp", "tablespoon"], tsp: ["tsp", "teaspoon"],
-  teaspoon: ["tsp", "teaspoon"], "fl oz": ["fl oz"], "fluid ounce": ["fl oz"], ml: ["ml"], l: [], liter: [], litre: [],
-  milliliter: ["ml"], millilitre: ["ml"], pint: ["pint"], quart: ["quart"],
+  tsp: ["tsp", "teaspoon"], tbsp: ["tbsp", "tablespoon"], cup: ["cup"], fl_oz: ["fl oz"], ml: ["ml"], l: [],
 };
-const GENERIC_COUNT = new Set(["", "pc", "pcs", "piece", "whole", "each", "item", "unit", "large", "medium", "small"]);
-
-// "Tablespoons" -> "tablespoon", "pcs." -> "pcs", "fl. oz" -> "fl oz".
-function normalizeUnit(unit: string | null | undefined): string {
-  const text = (unit ?? "").toLowerCase().replace(/\./g, "").replace(/\s+/g, " ").trim();
-  if (text === "pcs" || text === "fl oz") return text;
-  return text.endsWith("es") && VOLUME_ML[text.slice(0, -2)] ? text.slice(0, -2) : text.endsWith("s") ? text.slice(0, -1) : text;
-}
+const GENERIC_COUNT = new Set(["", "pc", "piece", "whole", "each", "item", "unit", "large", "medium", "small"]);
 
 const gramsPerOne = (portion: Portion) => portion.grams / portion.amount;
 const isVolumePortion = (portion: Portion) =>
   Object.values(VOLUME_WORDS).some((words) => words.some((word) => new RegExp(`\\b${word}\\b`).test(portion.text)));
 
-// Grams for `quantity unit` of `food`, or null when it cannot be converted
-// without guessing.
+// Grams for an ingredient's quantity and unit (the unit may be inside the
+// quantity text, as older recipes store it: "2 tbsp", unit null), or null when
+// it cannot be converted without guessing.
 export function amountInGrams(
   quantity: string | number | null | undefined,
   unit: string | null | undefined,
   food: Pick<ClientFood, "portions">,
 ): number | null {
-  const amount = parseAmount(quantity);
-  if (amount === null) return null;
-  const key = normalizeUnit(unit);
-  if (MASS_GRAMS[key]) return amount * MASS_GRAMS[key];
-  if (VOLUME_ML[key]) {
-    const words = VOLUME_WORDS[key] ?? [];
+  const parsed = parseIngredientAmount(quantity, unit);
+  if (!parsed) return null;
+  const { amount } = parsed;
+  const mass = MASS_GRAMS[parsed.unit];
+  if (mass) return amount * mass;
+  const volume = VOLUME_ML[parsed.unit];
+  if (volume) {
+    const words = VOLUME_WORDS[parsed.unit] ?? [];
     const exact = food.portions.find((p) => words.some((word) => new RegExp(`\\b${word}\\b`).test(p.text)));
     if (exact) return amount * gramsPerOne(exact);
     // Another volume portion gives the food's density.
     for (const portion of food.portions.filter(isVolumePortion)) {
       const [unitKey] = Object.entries(VOLUME_WORDS).find(([, list]) => list.some((w) => new RegExp(`\\b${w}\\b`).test(portion.text))) ?? [];
-      if (unitKey && VOLUME_ML[unitKey]) return (amount * VOLUME_ML[key] * gramsPerOne(portion)) / VOLUME_ML[unitKey];
+      const portionMl = unitKey ? VOLUME_ML[unitKey as QuantityUnit] : undefined;
+      if (portionMl) return (amount * volume * gramsPerOne(portion)) / portionMl;
     }
     return null;
   }
-  // Counted things: "2 cloves", "1 pcs", "3" — use the matching USDA portion.
+  // Counted things: "2 cloves", "1 large", "3" — use the matching USDA portion.
+  const key = parsed.size ?? "";
   const countPortions = food.portions.filter((p) => !isVolumePortion(p));
   const named = !GENERIC_COUNT.has(key) ? countPortions.find((p) => new RegExp(`\\b${key}`).test(p.text)) : undefined;
   if (named) return amount * gramsPerOne(named);
@@ -253,5 +248,5 @@ export function hasEnoughForEstimate(counted: number, total: number): boolean {
 // How many ingredients have a numeric amount at all. If even these are not
 // enough, the USDA lookup is skipped.
 export function measuredCount(ingredients: IngredientInput[]): number {
-  return ingredients.filter((item) => parseAmount(item.quantity) !== null).length;
+  return ingredients.filter((item) => parseIngredientAmount(item.quantity, item.unit) !== null).length;
 }
