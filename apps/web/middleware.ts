@@ -16,7 +16,9 @@ export function middleware(request: NextRequest) {
         message:
           rule.name === "extraction"
             ? "You've made a lot of recipes in a short time. Try again in a few minutes."
-            : "Too many requests. Try again in a moment.",
+            : rule.name === "signin"
+              ? "Too many sign-in attempts. Try again in a few minutes."
+              : "Too many requests. Try again in a moment.",
       },
     },
     { status: 429, headers: { "Retry-After": String(result.retryAfter) } },

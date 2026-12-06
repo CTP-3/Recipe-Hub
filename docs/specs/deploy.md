@@ -65,7 +65,9 @@ extraction pipeline.
 - **Rate limits**, per client IP: web — starting an extraction
   (`POST /api/recipes/jobs`, `/api/recipes/extract*`) and
   inspecting a link (`/api/media/inspect`, a paid provider call) 10 per
-  10 minutes, every other API call 300 per minute (`RATE_LIMIT_*`); new
+  10 minutes, signing in (`/api/auth/signin*`, `/api/auth/callback*`) 30
+  per 10 minutes (`RATE_LIMIT_SIGNIN`), every other API call 300 per
+  minute (`RATE_LIMIT_*`); new
   published recipes 20 per account (or guest IP) per 24 hours
   (`RATE_LIMIT_NEW_RECIPES`, see
   [video-recipes.md](recipes/video-recipes.md)); extraction

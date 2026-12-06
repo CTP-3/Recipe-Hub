@@ -27,6 +27,14 @@ export const API_RULE: RateRule = {
   windowMs: 60_000,
 };
 
+// Starting a sign-in or finishing one (Auth.js sign-in and OAuth callback
+// routes, any method). The session poll (/api/auth/session) is not counted.
+export const SIGNIN_RULE: RateRule = {
+  name: "signin",
+  limit: envInt(process.env.RATE_LIMIT_SIGNIN, 30),
+  windowMs: 10 * 60 * 1000,
+};
+
 // New recipes added to Explore per account (or guest IP) per 24 hours,
 // checked by POST /api/recipes/jobs only for videos not already known.
 export const NEW_RECIPES_RULE: RateRule = {
@@ -41,10 +49,13 @@ const EXTRACTION_PATHS = [
   /^\/api\/media\/inspect\/?$/,
 ];
 
+const SIGNIN_PATHS = /^\/api\/auth\/(signin|callback)(\/|$)/;
+
 // The rule for a request, or null when it is not limited (pages, assets,
 // health checks).
 export function ruleFor(method: string, pathname: string): RateRule | null {
   if (!pathname.startsWith("/api/") || pathname === "/api/health") return null;
+  if (SIGNIN_PATHS.test(pathname)) return SIGNIN_RULE;
   if (method === "POST" && EXTRACTION_PATHS.some((pattern) => pattern.test(pathname))) return EXTRACTION_RULE;
   return API_RULE;
 }

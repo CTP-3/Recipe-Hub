@@ -5,6 +5,7 @@ import {
   API_RULE,
   EXTRACTION_RULE,
   RateLimiter,
+  SIGNIN_RULE,
   clientIp,
   ruleFor,
 } from "../apps/web/lib/rate-limit";
@@ -17,6 +18,13 @@ describe("ruleFor", () => {
     expect(ruleFor("POST", "/api/recipes/extract")).toBe(EXTRACTION_RULE);
     expect(ruleFor("POST", "/api/recipes/extract-link")).toBe(EXTRACTION_RULE);
     expect(ruleFor("POST", "/api/media/inspect")).toBe(EXTRACTION_RULE);
+  });
+  it("puts sign-in and OAuth callbacks under the sign-in rule, not the session poll", () => {
+    expect(ruleFor("POST", "/api/auth/signin/google")).toBe(SIGNIN_RULE);
+    expect(ruleFor("GET", "/api/auth/signin")).toBe(SIGNIN_RULE);
+    expect(ruleFor("GET", "/api/auth/callback/google")).toBe(SIGNIN_RULE);
+    expect(ruleFor("GET", "/api/auth/session")).toBe(API_RULE);
+    expect(ruleFor("GET", "/api/auth/signinx")).toBe(API_RULE);
   });
   it("uses the general rule for other API calls and none for pages or health", () => {
     expect(ruleFor("GET", "/api/recipes/jobs/abc")).toBe(API_RULE);
