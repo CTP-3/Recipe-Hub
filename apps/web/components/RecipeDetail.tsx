@@ -50,11 +50,14 @@ export type DetailRecipe = {
 // The most servings the stepper allows.
 const MAX_SERVINGS = 48;
 
-// True for a real value; hides blanks and the model's "unknown" placeholders.
-function known(value: string | number | null | undefined): boolean {
+// Placeholder words that mean "no value" — never shown to people.
+const PLACEHOLDERS = new Set(["unknown", "not specified", "unspecified", "null", "undefined", "none", "n/a", "na", "-", "—"]);
+
+// True for a real value; hides blanks and placeholder words.
+export function known(value: string | number | null | undefined): boolean {
   if (typeof value === "number") return Number.isFinite(value) && value > 0;
-  const text = value?.trim().toLowerCase();
-  return Boolean(text && text !== "unknown" && text !== "not specified");
+  const text = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return Boolean(text && !PLACEHOLDERS.has(text));
 }
 
 // "45 min" from prep + cook minutes, else the prep/cook text, else null.
@@ -70,7 +73,7 @@ const endsWithUnit = (quantity: string, unit: string) =>
   quantity.toLowerCase().replace(/[\s.]/g, "").endsWith(unit.toLowerCase().replace(/[\s.]/g, ""));
 
 // Display name and amount for one ingredient, scaled by `factor`. The amount
-// is null when the recipe does not give one (shown as "Not specified").
+// is null when the recipe does not give one; the row then shows only the name.
 export function describeIngredient(item: DetailIngredient, factor: number) {
   // Plain-text ingredients ("2 cups flour") are split into amount and name.
   if (typeof item === "string") {
@@ -82,7 +85,7 @@ export function describeIngredient(item: DetailIngredient, factor: number) {
       estimated: false,
     };
   }
-  const name = item.name ?? item.item ?? "Ingredient";
+  const name = [item.name, item.item].find((value) => known(value ?? null))?.trim() ?? "Ingredient";
   if (!known(item.quantity ?? null)) return { name, amount: null, estimated: false };
   const scaled = String(
     scaleQuantity(typeof item.quantity === "string" ? item.quantity.trim() : (item.quantity as number), factor),
@@ -310,7 +313,7 @@ export default function RecipeDetail({
               return (
                 <li key={index} className="flex items-baseline justify-between gap-4 px-5 py-3.5">
                   <span className="min-w-0 break-words font-display text-lg font-bold leading-snug">{name}</span>
-                  {amount ? (
+                  {amount && (
                     <span className="max-w-[45%] shrink-0 break-words text-right text-base font-bold">
                       {estimated && (
                         <span className="font-normal text-ink-soft" title="Estimated amount">
@@ -319,8 +322,6 @@ export default function RecipeDetail({
                       )}
                       {amount}
                     </span>
-                  ) : (
-                    <span className="shrink-0 text-right text-base italic text-ink-soft">Not specified</span>
                   )}
                 </li>
               );

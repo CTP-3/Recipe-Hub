@@ -5,7 +5,7 @@
 // emerald check, struck through, muted background) and a terracotta
 // "Clear checked" button. Each row has a round checkbox, the name, a muted
 // recipe label ("Stuffed Peppers + 1 more") and the amount on the right (tap
-// to edit) or an italic "Not specified". Delete by swiping left on touch
+// to edit), or just the name when there is no amount. Delete by swiping left on touch
 // screens or with the trash button (shown on mouse/keyboard devices, and to
 // keyboard focus everywhere). Adding, checking, editing and deleting update at
 // once and roll back if the request fails. See docs/specs/recipes/shopping-list.md.
@@ -437,12 +437,16 @@ function Row({
           <button
             type="button"
             onClick={startEdit}
-            aria-label={`${amount || "Not specified"}, change amount of ${item.name}`}
-            className={`min-h-11 max-w-[40%] shrink-0 break-words rounded-xl px-2.5 text-right text-base hover:bg-sage-soft ${
-              amount ? "font-bold" : "italic text-ink-soft"
-            } ${item.checked && amount ? "text-ink-soft" : ""}`}
+            aria-label={amount ? `${amount}, change amount of ${item.name}` : `Add an amount for ${item.name}`}
+            // No amount: nothing visible (the row is just the name); the
+            // button stays reachable by keyboard and screen readers.
+            className={
+              amount
+                ? `min-h-11 max-w-[40%] shrink-0 break-words rounded-xl px-2.5 text-right text-base font-bold hover:bg-sage-soft ${item.checked ? "text-ink-soft" : ""}`
+                : "sr-only focus:not-sr-only focus:min-h-11 focus:rounded-xl focus:px-2.5 focus:text-sm"
+            }
           >
-            {amount || "Not specified"}
+            {amount || "Add amount"}
           </button>
         )}
         <button
