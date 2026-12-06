@@ -22,3 +22,18 @@ allowBuilds:
 
 overrides:
   "pglite-prisma-adapter>@prisma/driver-adapter-utils": 6.19.3
+  # Security patches (pnpm audit) within each package's current major.
+  "nanoid@3": ^3.3.18
+  "source-map-js": ^1.2.2
+  "fast-xml-parser@5": ^5.12.1
+  "effect@3": ^3.22.1
+  "postcss": ^8.5.23
+  "sharp": ^0.35.5
+  # Dev-only tools (azurite, concurrently, vitest).
+  "proxy-addr@2": ^2.0.8
+  "shell-quote@1": ^1.11.0
+  "axios@1": ^1.20.0
+  "body-parser@1": ^1.20.9
+  "brace-expansion@1": ^1.1.20
+  "follow-redirects@1": ^1.16.2
+  "vite@8": ^8.1.6
