@@ -1,7 +1,8 @@
 // "Not a recipe" end to end on in-memory PGlite: a job whose video had no
 // recipe ends as status not_a_recipe with its counts and no stored recipe,
-// and the save and publish paths refuse a non-recipe with NOT_A_RECIPE
-// without writing anything.
+// and the save path refuses a non-recipe with NOT_A_RECIPE without writing
+// anything; a non-recipe is never published, and submitting the same video
+// again returns the stored result without reprocessing.
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 const session = vi.hoisted(() => ({ userId: "not-recipe-owner" as string | null }));
@@ -14,7 +15,6 @@ let domain: Domain;
 let prisma: typeof import("@project/db").prisma;
 let getStatus: typeof import("../apps/web/app/api/recipes/jobs/[sourceId]/route").GET;
 let saveRoute: typeof import("../apps/web/app/api/recipes/saved/route").POST;
-let publishRoute: typeof import("../apps/web/app/api/recipes/published/[recipeId]/route").POST;
 const ownerId = "not-recipe-owner";
 
 beforeAll(async () => {
@@ -24,7 +24,6 @@ beforeAll(async () => {
   prisma = (await import("@project/db")).prisma;
   ({ GET: getStatus } = await import("../apps/web/app/api/recipes/jobs/[sourceId]/route"));
   ({ POST: saveRoute } = await import("../apps/web/app/api/recipes/saved/route"));
-  ({ POST: publishRoute } = await import("../apps/web/app/api/recipes/published/[recipeId]/route"));
   await prisma.user.create({ data: { id: ownerId } });
 }, 30_000);
 
@@ -62,6 +61,17 @@ describe("not a recipe", () => {
       recipe: null,
     });
     await expect(prisma.generatedRecipe.count({ where: { videoSourceId: sourceId } })).resolves.toBe(0);
+
+    // Another user submits the same video: the stored judgement, no new work.
+    const info = await domain.normalizeVideoUrl("https://www.tiktok.com/@other/video/7000000000000000001?is_from_webapp=1");
+    const again = await domain.createOrReuseVideoSource({
+      ...info,
+      sourceType: "LINK",
+      requestedById: null,
+      accessToken: domain.createVideoAccessToken(),
+    });
+    expect(again).toMatchObject({ kind: "not_a_recipe", shouldQueue: false });
+    expect(again.source.id).toBe(sourceId);
   });
 
   it("refuses to save a payload with no ingredients or no steps, and stores nothing", async () => {
@@ -77,7 +87,7 @@ describe("not a recipe", () => {
     await expect(prisma.savedRecipe.count()).resolves.toBe(before);
   });
 
-  it("refuses to save or publish a stored recipe that is not a recipe", async () => {
+  it("never publishes, and refuses to save, a stored recipe that is not a recipe", async () => {
     const sourceId = await linkJob("7000000000000000002");
     // An older row stored before the rule existed.
     const generated = await domain.completeVideoSource(sourceId, {
@@ -89,11 +99,6 @@ describe("not a recipe", () => {
     expect((await saved.json()).error.code).toBe("NOT_A_RECIPE");
     await expect(prisma.savedRecipe.count({ where: { generatedRecipeId: generated.id } })).resolves.toBe(0);
 
-    const published = await publishRoute(post(`http://localhost/api/recipes/published/${generated.id}`, { published: true }), {
-      params: Promise.resolve({ recipeId: generated.id }),
-    });
-    expect(published.status).toBe(422);
-    expect((await published.json()).error.code).toBe("NOT_A_RECIPE");
     await expect(prisma.generatedRecipe.findUnique({ where: { id: generated.id } })).resolves.toMatchObject({
       visibility: "PRIVATE",
     });

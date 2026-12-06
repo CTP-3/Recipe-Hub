@@ -120,7 +120,7 @@ type Props = {
   // Set when the bottom navigation is visible, so the bar sits on top of it
   // instead of covering it.
   barAboveNav?: boolean;
-  // Other controls (publish, regenerate), shown after the steps.
+  // Other controls (the admin Unpublish), shown after the steps.
   actions?: React.ReactNode;
   // Original-video credit.
   attribution?: React.ReactNode;

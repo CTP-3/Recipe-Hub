@@ -6,7 +6,6 @@
 
 import { writeFile } from "node:fs/promises";
 import {
-  completeFromGuestExtraction,
   completeVideoSource,
   failStaleVideoSources,
   failVideoSource,
@@ -89,11 +88,6 @@ async function processRecipeExtraction(
     const source = await getVideoSourceForWorker(sourceId);
     if (!source) throw new Error("Recipe extraction source no longer exists.");
     uploadKey = source.uploadBlobKey;
-
-    if (await completeFromGuestExtraction(sourceId)) {
-      log.info({ sourceId }, "recipe reused from an earlier extraction");
-      return;
-    }
 
     let response: unknown;
     if (source.sourceType === "UPLOAD") {

@@ -1,13 +1,17 @@
 // POST /api/recipes/jobs - starts recipe extraction. Accepts JSON { url } for
-// a video link or multipart form data with a `video` file. Reuses an existing
-// recipe when the caller may read one; otherwise creates a job and puts it on
-// the queue for the worker. Responds 202 while the job is queued, 200 when a
-// result is already available. Signed-out visitors get an access token to
-// poll with.
+// a video link or multipart form data with a `video` file. One recipe per
+// video for everyone (docs/specs/recipes/video-recipes.md): `kind` says
+// whether it was already made (200, nothing processed), is in progress
+// (attach and poll), was judged not a recipe, or was queued now (202).
+// New videos count toward RATE_LIMIT_NEW_RECIPES per account (or guest IP)
+// per 24 hours. Signed-out visitors get an access token to poll with.
 
 import { currentUserId } from "@project/auth";
 import {
+  countRecentSubmissions,
   createOrReuseVideoSource,
+  findKnownVideoSource,
+  getGeneratedRecipeForUser,
   createVideoAccessToken,
   failVideoSource,
   hashUploadedVideo,
@@ -16,6 +20,7 @@ import {
   updateVideoSourceAttribution,
   type NormalizedVideoSource,
   type VideoSourceAttribution,
+  type VideoSubmission,
 } from "@project/domain";
 import {
   enqueue,
@@ -26,11 +31,33 @@ import {
   fetchSourceCreatorMetadata,
   inspectVideoUrl,
 } from "../../../../lib/inspect-video";
+import { NEW_RECIPES_RULE, RateLimiter, clientIp } from "../../../../lib/rate-limit";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
 
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+
+// Guests have no account to count against, so they are counted per IP here.
+const guestNewRecipes = new RateLimiter();
+
+// Null when this requester may start another new recipe, else a 429.
+async function newRecipeLimit(request: Request, userId: string | null): Promise<Response | null> {
+  if (userId) {
+    const recent = await countRecentSubmissions(userId, NEW_RECIPES_RULE.windowMs);
+    if (recent < NEW_RECIPES_RULE.limit) return null;
+    return Response.json(
+      { error: { code: "RATE_LIMITED", message: "You've added a lot of recipes today. Try again tomorrow." } },
+      { status: 429, headers: { "Retry-After": "3600" } },
+    );
+  }
+  const hit = guestNewRecipes.hit(NEW_RECIPES_RULE, clientIp(request.headers));
+  if (hit.ok) return null;
+  return Response.json(
+    { error: { code: "RATE_LIMITED", message: "You've added a lot of recipes today. Try again tomorrow." } },
+    { status: 429, headers: { "Retry-After": String(hit.retryAfter) } },
+  );
+}
 // Builds the standard { error: { code, message } } JSON response.
 function errorResponse(code: string, message: string, status: number) {
   return Response.json({ error: { code, message } }, { status });
@@ -75,6 +102,7 @@ function sourceResponse(
   accessToken: string,
   queued: boolean,
   userId: string | null,
+  kind: VideoSubmission["kind"],
 ) {
   const privateCoverNeedsToken =
     userId === null &&
@@ -82,7 +110,8 @@ function sourceResponse(
   return Response.json(
     {
       sourceId: source.id,
-      status: source.status.toLowerCase(),
+      kind,
+      status: kind === "not_a_recipe" ? "not_a_recipe" : source.status.toLowerCase(),
       queued,
       accessToken,
       sourcePlatform: source.sourcePlatform,
@@ -131,10 +160,25 @@ function redirectAttribution(
   };
 }
 
+// The answer for a video that needs no new work. An already-made recipe that
+// was unpublished, and that this user has not saved or contributed, is
+// reported as unavailable without its contents.
+async function knownResponse(result: VideoSubmission, accessToken: string, userId: string | null) {
+  const { source, kind } = result;
+  if (kind === "already_made" && source.generatedRecipe?.visibility === "PRIVATE") {
+    const readable = await getGeneratedRecipeForUser(source.generatedRecipe.id, userId, accessToken);
+    if (!readable) {
+      return Response.json({ sourceId: source.id, kind, status: "ready", queued: false, accessToken, available: false, recipe: null });
+    }
+  }
+  return sourceResponse(source, accessToken, kind === "in_progress", userId, kind);
+}
+
 // Link flow: normalise the URL, reuse or create the job, then inspect the
 // video with the provider, store creator attribution, and enqueue the job
 // with the provider's download URL.
 async function submitLink(
+  request: Request,
   url: string,
   accessToken: string,
   userId: string | null,
@@ -155,7 +199,12 @@ async function submitLink(
     return errorResponse("UNSUPPORTED_URL", "Only TikTok video links are supported.", 400);
   }
 
-  let result;
+  if (!(await findKnownVideoSource({ ...normalized }))) {
+    const limited = await newRecipeLimit(request, userId);
+    if (limited) return limited;
+  }
+
+  let result: VideoSubmission;
   try {
     result = await createOrReuseVideoSource({
       ...normalized,
@@ -183,7 +232,7 @@ async function submitLink(
         console.warn("Unable to refresh cached recipe attribution:", error);
       }
     }
-    return sourceResponse(source, accessToken, source.status !== "READY", userId);
+    return knownResponse({ ...result, source }, accessToken, userId);
   }
 
   try {
@@ -233,7 +282,7 @@ async function submitLink(
       downloadUrl: downloadable.url,
       description: downloadable.description,
     });
-    return sourceResponse(source, accessToken, true, userId);
+    return sourceResponse(source, accessToken, true, userId, "queued");
   } catch (error) {
     await failVideoSource(
       result.source.id,
@@ -281,7 +330,11 @@ async function submitUpload(
 
   const bytes = new Uint8Array(await file.arrayBuffer());
   const sourceHash = hashUploadedVideo(bytes);
-  let result;
+  if (!(await findKnownVideoSource({ sourceHash, sourceType: "UPLOAD" }))) {
+    const limited = await newRecipeLimit(request, userId);
+    if (limited) return limited;
+  }
+  let result: VideoSubmission;
   try {
     result = await createOrReuseVideoSource({
       sourceType: "UPLOAD",
@@ -300,14 +353,7 @@ async function submitUpload(
     console.error("Unable to create uploaded video source:", error);
     return errorResponse("INTERNAL_ERROR", "Unable to process this video.", 500);
   }
-  if (!result.shouldQueue) {
-    return sourceResponse(
-      result.source,
-      accessToken,
-      result.source.status !== "READY",
-      userId,
-    );
-  }
+  if (!result.shouldQueue) return knownResponse(result, accessToken, userId);
 
   try {
     const extension = file.name.split(".").at(-1)?.toLowerCase() ?? "mp4";
@@ -322,7 +368,7 @@ async function submitUpload(
     );
     await setVideoUploadBlob(result.source.id, blobKey);
     await enqueue("recipe.extraction", { sourceId: result.source.id });
-    return sourceResponse(result.source, accessToken, true, userId);
+    return sourceResponse(result.source, accessToken, true, userId, "queued");
   } catch (error) {
     await failVideoSource(
       result.source.id,
@@ -360,6 +406,7 @@ export async function POST(request: Request) {
     return errorResponse("INVALID_REQUEST", "Provide a supported video URL.", 400);
   }
   return submitLink(
+    request,
     body.url,
     priorAccessToken(body.accessToken),
     userId,

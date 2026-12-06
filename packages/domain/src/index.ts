@@ -26,7 +26,6 @@ export {
   type SavedRecipePayload,
 } from "./saved-recipes";
 export {
-  completeFromGuestExtraction,
   completeVideoSource,
   createOrReuseVideoSource,
   createVideoAccessToken,
@@ -35,7 +34,6 @@ export {
   cancelVideoSource,
   CANCELLED_MESSAGE,
   markVideoSourceNotARecipe,
-  REGENERATED_NOT_A_RECIPE_MESSAGE,
   INTERRUPTED_MESSAGE,
   PROCESSING_STALE_MS,
   QUEUED_STALE_MS,
@@ -52,8 +50,9 @@ export {
   listPublishedRecipes,
   markVideoSourceProcessing,
   normalizeVideoUrl,
-  publishGeneratedRecipe,
-  queueRecipeRegeneration,
+  unpublishGeneratedRecipe,
+  countRecentSubmissions,
+  findKnownVideoSource,
   saveGeneratedRecipeForUser,
   setVideoUploadBlob,
   updateVideoSourceAttribution,
@@ -62,6 +61,7 @@ export type {
   GeneratedRecipeExtraction,
   NormalizedVideoSource,
   VideoSourceAttribution,
+  VideoSubmission,
 } from "./video-recipes";
 export {
   isTikTokHost,
@@ -113,3 +113,4 @@ export {
   updateAccountSettings,
   type AccountSettingsPatch,
 } from "./account";
+export { adminEmails, isAdmin } from "./admin";

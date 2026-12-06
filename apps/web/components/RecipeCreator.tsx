@@ -97,6 +97,14 @@ export default function RecipeCreator({ sharedLink = null, shareHadNoLink = fals
         if (!isRecord(value) || typeof value.sourceId !== "string" || typeof value.accessToken !== "string") {
           throw new Error("Recipe service returned an invalid job.");
         }
+        // Someone already made this video into a recipe: nothing to wait for.
+        if (value.kind === "already_made") {
+          const recipeId = isRecord(value.recipe) && typeof value.recipe.id === "string" ? value.recipe.id : "unavailable";
+          router.push(`/create/already/${encodeURIComponent(recipeId)}`);
+          return;
+        }
+        // New, in progress (possibly someone else's job) or judged before:
+        // the processing screen polls it and shows the outcome.
         writeActiveJob({ sourceId: value.sourceId, accessToken: value.accessToken, sourceType: type });
         router.push(`/create/processing/${encodeURIComponent(value.sourceId)}`);
       } catch (caught) {

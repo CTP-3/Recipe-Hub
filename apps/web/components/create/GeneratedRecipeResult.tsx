@@ -2,13 +2,10 @@
 
 // A finished recipe shown inside the Create flow, for visitors who cannot
 // open /recipe/:id (guests, who only hold the job's access token) and after
-// signing in to save. Same recipe page as everywhere else, with Save to
-// cookbook, Add to list and, for link recipes, Publish to Explore.
-import { signInToSaveGeneratedRecipe } from "../../app/auth-actions";
-import { PENDING_RECIPE_KEY } from "../../lib/saved-recipes";
+// signing in to save. Same recipe page as everywhere else; the only actions
+// are Save to cookbook and Add to list (the recipe is already on Explore).
 import type { OcrCandidate, Recipe, SourceAttribution } from "../../lib/create-jobs";
 import OriginalVideoAttribution from "../OriginalVideoAttribution";
-import PublishToggle from "../PublishToggle";
 import RecipeDetail from "../RecipeDetail";
 import SaveGeneratedRecipeButton from "../SaveGeneratedRecipeButton";
 
@@ -86,19 +83,6 @@ export default function GeneratedRecipeResult({
             sourceType={sourceType}
             sourceAttribution={sourceAttribution}
           />
-        }
-        actions={
-          generatedRecipeId && sourceType === "LINK" ? (
-            <PublishToggle
-              generatedRecipeId={generatedRecipeId}
-              initialVisibility={result.visibility}
-              onSignInNeeded={async (visibility) => {
-                // Park the recipe so it can be restored after signing in.
-                sessionStorage.setItem(PENDING_RECIPE_KEY, JSON.stringify({ ...result, visibility }));
-                await signInToSaveGeneratedRecipe();
-              }}
-            />
-          ) : undefined
         }
         footer={
           <>

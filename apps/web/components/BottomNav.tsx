@@ -20,7 +20,7 @@ const TABS = [
 ] as const;
 
 // Routes that hide the nav (they have their own bottom or back controls).
-const HIDDEN = ["/recipe", "/create/processing", "/account/settings"];
+const HIDDEN = ["/recipe", "/create/processing", "/create/already", "/account/settings"];
 
 // True when `pathname` is `prefix` or one of its child routes.
 function under(pathname: string, prefix: string) {

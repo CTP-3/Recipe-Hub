@@ -1,13 +1,14 @@
 // GET /api/recipes/jobs/:sourceId - status of one extraction job, polled by
-// the browser until it is ready, failed or not_a_recipe. Guests send their access token in
-// the x-recipe-access-token header. Unknown or unreadable jobs return 404.
+// the browser until it is ready, failed or not_a_recipe. Jobs are shared by
+// everyone who submitted the same video; the recipe is included while it is
+// published (or for its contributor, savers, or the guest's access token in
+// the x-recipe-access-token header). Unknown jobs return 404.
 
 import { currentUserId } from "@project/auth";
 import {
   CANCELLED_MESSAGE,
   getVideoRecipeJob,
   INTERRUPTED_MESSAGE,
-  REGENERATED_NOT_A_RECIPE_MESSAGE,
 } from "@project/domain";
 import {
   EXTRACTION_TIMEOUT_MESSAGE,
@@ -27,7 +28,6 @@ const SAFE_EXTRACTION_ERRORS = new Set([
   EXTRACTION_TIMEOUT_MESSAGE,
   EXTRACTION_UNAVAILABLE_MESSAGE,
   INTERRUPTED_MESSAGE,
-  REGENERATED_NOT_A_RECIPE_MESSAGE,
   CANCELLED_MESSAGE,
   "No supported video download was found.",
   "The video could not be inspected.",
@@ -97,6 +97,8 @@ export async function GET(
       sourceId: source.id,
       status: notARecipe ? "not_a_recipe" : source.status.toLowerCase(),
       sourceType: source.sourceType,
+      // Ready but taken off Explore, and not this user's to read.
+      available: !("unpublished" in source),
       notARecipe: notARecipe
         ? {
             ingredients: typeof details.ingredients === "number" ? details.ingredients : 0,

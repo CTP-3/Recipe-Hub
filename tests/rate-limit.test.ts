@@ -13,7 +13,7 @@ import { middleware } from "../apps/web/middleware";
 describe("ruleFor", () => {
   it("puts extraction starts under the strict rule", () => {
     expect(ruleFor("POST", "/api/recipes/jobs")).toBe(EXTRACTION_RULE);
-    expect(ruleFor("POST", "/api/recipes/jobs/abc/regenerate")).toBe(EXTRACTION_RULE);
+    expect(ruleFor("POST", "/api/recipes/jobs/abc/regenerate")).toBe(API_RULE); // route removed
     expect(ruleFor("POST", "/api/recipes/extract")).toBe(EXTRACTION_RULE);
     expect(ruleFor("POST", "/api/recipes/extract-link")).toBe(EXTRACTION_RULE);
     expect(ruleFor("POST", "/api/media/inspect")).toBe(EXTRACTION_RULE);

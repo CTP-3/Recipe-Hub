@@ -1,26 +1,26 @@
 // Recipe detail page (/recipe/:id) for a generated recipe. Visible if it is
-// published, owned or bookmarked by the user; otherwise 404. Owners of link
-// recipes also get Publish/Unpublish and the regenerate control.
+// published, or the user contributed or saved it; otherwise 404. The only
+// actions are Save to cookbook and Add to list; admins also get Unpublish.
 import { notFound } from "next/navigation";
-import { currentUserId } from "@project/auth";
-import { getAccountSettings, getGeneratedRecipeForUser, savedRecipePayloadSchema } from "@project/domain";
+import { auth } from "@project/auth";
+import { getAccountSettings, getGeneratedRecipeForUser, isAdmin, savedRecipePayloadSchema } from "@project/domain";
 import OriginalVideoAttribution from "../../../components/OriginalVideoAttribution";
 import RecipeDetail from "../../../components/RecipeDetail";
-import PublishToggle from "../../../components/PublishToggle";
-import RegenerateRecipeButton from "../../../components/RegenerateRecipeButton";
 import SaveGeneratedRecipeButton from "../../../components/SaveGeneratedRecipeButton";
+import UnpublishRecipeButton from "../../../components/UnpublishRecipeButton";
 
 export const dynamic = "force-dynamic";
 
-// Loads the recipe the current user may read and renders it with save,
-// regenerate (owner only) and the video credit.
+// Loads the recipe the current user may read and renders it with save, add
+// to list and the video credit.
 export default async function RecipeDetailPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const userId = await currentUserId();
+  const session = await auth();
+  const userId = session?.user?.id ?? null;
   const [generated, settings] = await Promise.all([
     getGeneratedRecipeForUser(id, userId),
     userId ? getAccountSettings(userId) : null,
@@ -80,14 +80,8 @@ export default async function RecipeDetailPage({
         />
       }
       actions={
-        userId && generated.ownerId === userId && source.sourceType === "LINK" ? (
-          <div className="space-y-3">
-            <PublishToggle
-              generatedRecipeId={generated.id}
-              initialVisibility={generated.visibility === "PUBLIC" ? "public" : "private"}
-            />
-            <RegenerateRecipeButton sourceId={source.id} />
-          </div>
+        isAdmin(session?.user?.email) ? (
+          <UnpublishRecipeButton recipeId={generated.id} published={generated.visibility === "PUBLIC"} />
         ) : undefined
       }
       footer={

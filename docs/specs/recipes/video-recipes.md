@@ -125,9 +125,9 @@ they want in their own cookbooks and shopping lists.
 - **Admin unpublish.** Admins are the accounts whose email is listed in
   `ADMIN_EMAILS` (comma-separated, server-only). On any recipe page an admin
   sees **Unpublish from Explore**, which calls
-  `POST /api/admin/recipes/:id/unpublish` (204). The recipe is set
-  `UNPUBLISHED`: it leaves Explore and public reads (404), stays readable to
-  users who saved it, and a later submission of the same video returns it
+  `POST /api/admin/recipes/:id/unpublish` (204). The recipe is set back to
+  `PRIVATE`: it leaves Explore and public reads (404), stays readable to its
+  contributor and users who saved it, and a later submission of the same video returns it
   as already made rather than reprocessing or republishing it. Non-admins
   get 404 from the admin route.
 - **What a user can do with a recipe.** Whoever submitted it, the only
@@ -138,8 +138,11 @@ they want in their own cookbooks and shopping lists.
   Bookmark writes are authenticated, owner-scoped, and idempotent. Removing a
   bookmark does not delete the generated recipe.
 - Cookbook → Recipes lists the account's bookmarked recipes. Generated
-  recipe details preserve their complete extraction payload. Unknown and
-  unpublished recipes the user has not saved return 404.
+  recipe details preserve their complete extraction payload. Unknown
+  recipes, and unpublished ones the user neither contributed nor saved,
+  return 404. Job status (`GET /api/recipes/jobs/:id`) is shared by everyone
+  polling the same video; it carries the recipe only while the user may
+  read it, else `available: false`.
 - **Not a recipe.** A result with fewer ingredients or steps than
   `RECIPE_MINIMUMS` (one of each) is not a recipe. The worker ends the
   job as failed with outcome `not_a_recipe` and the counts found (plus

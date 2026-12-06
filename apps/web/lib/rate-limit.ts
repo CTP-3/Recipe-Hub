@@ -27,9 +27,16 @@ export const API_RULE: RateRule = {
   windowMs: 60_000,
 };
 
+// New recipes added to Explore per account (or guest IP) per 24 hours,
+// checked by POST /api/recipes/jobs only for videos not already known.
+export const NEW_RECIPES_RULE: RateRule = {
+  name: "new-recipes",
+  limit: envInt(process.env.RATE_LIMIT_NEW_RECIPES, 20),
+  windowMs: 24 * 60 * 60 * 1000,
+};
+
 const EXTRACTION_PATHS = [
   /^\/api\/recipes\/jobs\/?$/,
-  /^\/api\/recipes\/jobs\/[^/]+\/regenerate\/?$/,
   /^\/api\/recipes\/extract(-link)?\/?$/,
   /^\/api\/media\/inspect\/?$/,
 ];

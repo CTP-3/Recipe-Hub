@@ -117,6 +117,11 @@ export default function JobProcessing({ jobId, signedIn }: { jobId: string; sign
         });
         return;
       }
+      // Ready, but the recipe was taken off Explore and isn't this user's.
+      if (status === "ready" && body.available === false) {
+        router.replace("/create/already/unavailable");
+        return;
+      }
       if (status === "failed" || !isJobRecipe(body.recipe)) {
         setView({ kind: "error", message: typeof body.error === "string" ? body.error : jobError(body) });
         return;
