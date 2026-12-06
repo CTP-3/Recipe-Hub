@@ -368,7 +368,7 @@ export function IngredientNutritionSheet({
         if (event.target === event.currentTarget) onClose();
       }}
       aria-labelledby="ingredient-sheet-title"
-      className="m-0 mx-auto mt-auto max-h-[85vh] w-full max-w-[390px] rounded-t-[24px] bg-paper p-0 text-ink backdrop:bg-ink/40"
+      className="m-0 mx-auto mt-auto max-h-[85vh] w-full max-w-[45rem] rounded-t-[24px] bg-paper p-0 text-ink backdrop:bg-ink/40"
     >
       <div className="space-y-4 p-5 pb-[calc(20px+env(safe-area-inset-bottom))]">
         <div className="flex items-start justify-between gap-3">

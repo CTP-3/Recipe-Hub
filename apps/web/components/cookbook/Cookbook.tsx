@@ -3,16 +3,19 @@
 // The Cookbook screen: a segmented control with Saved (bookmarks, each movable
 // into a board), Boards (pastel board tiles, a dashed "New board" tile, and
 // the most recently saved recipes), and Transcribed (recipes the user
-// generated, with publish/unpublish). All
-// data comes from the owner-scoped APIs: /api/recipes/saved, /api/boards and
-// /api/recipes/created. See docs/specs/recipes/cookbook.md and boards.md.
+// generated, with publish/unpublish), and Shopping (the shopping list, see
+// ShoppingList.tsx; at /cookbook/shopping). All data comes from the
+// owner-scoped APIs: /api/recipes/saved, /api/boards, /api/recipes/created
+// and /api/shopping. See docs/specs/recipes/cookbook.md, boards.md and
+// shopping-list.md.
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import RecipeCard from "../RecipeCard";
 import { PeppersPlate, PotIllustration, RiceBowl, StewBowl } from "../illustrations";
 import { BackIcon, BookmarkIcon, PlusIcon } from "../icons";
+import ShoppingList from "./ShoppingList";
 
-export type CookbookTab = "saved" | "boards" | "transcriptions";
+export type CookbookTab = "saved" | "boards" | "transcriptions" | "shopping";
 
 type SavedRecipe = {
   id: string;
@@ -45,6 +48,7 @@ const TAB_LABELS: Record<CookbookTab, string> = {
   saved: "Saved",
   boards: "Boards",
   transcriptions: "Transcribed",
+  shopping: "Shopping",
 };
 
 // Board tile colour and art, cycled in order.
@@ -145,7 +149,8 @@ export default function Cookbook({ initialTab }: { initialTab: CookbookTab }) {
     setTab(next);
     setOpenBoard(null);
     setStatus("");
-    window.history.replaceState(null, "", next === "boards" ? "/cookbook" : `/cookbook?tab=${next}`);
+    const url = next === "boards" ? "/cookbook" : next === "shopping" ? "/cookbook/shopping" : `/cookbook?tab=${next}`;
+    window.history.replaceState(null, "", url);
   }
 
   // Moves a bookmark into a board (or out of all boards with null).
@@ -309,7 +314,7 @@ export default function Cookbook({ initialTab }: { initialTab: CookbookTab }) {
       <h1 className="font-display text-[34px] font-bold leading-tight">Cookbook</h1>
       <p className="text-sm text-ink-soft">Everything you saved or transcribed</p>
 
-      <div role="tablist" aria-label="Cookbook sections" className="mt-4 grid grid-cols-3 rounded-[22px] bg-track p-1">
+      <div role="tablist" aria-label="Cookbook sections" className="mt-4 grid grid-cols-4 rounded-[22px] bg-track p-1">
         {(Object.keys(TAB_LABELS) as CookbookTab[]).map((key) => (
           <button
             key={key}
@@ -317,7 +322,7 @@ export default function Cookbook({ initialTab }: { initialTab: CookbookTab }) {
             role="tab"
             aria-selected={tab === key}
             onClick={() => selectTab(key)}
-            className={`h-9 rounded-[18px] px-2 text-[13px] font-bold transition ${
+            className={`min-h-9 rounded-[18px] px-1 text-[0.8125rem] font-bold leading-tight transition focus-visible:outline-2 focus-visible:outline-brand ${
               tab === key ? "bg-paper text-ink shadow-card" : "text-ink-soft hover:text-ink"
             }`}
           >
@@ -329,7 +334,7 @@ export default function Cookbook({ initialTab }: { initialTab: CookbookTab }) {
       <p role="status" aria-live="polite" className="sr-only">
         {status}
       </p>
-      {error && (
+      {error && tab !== "shopping" && (
         <div className="mt-4 rounded-2xl bg-terracotta-soft p-4 text-sm">
           <p role="alert">{error}</p>
           <button type="button" onClick={() => void loadAll()} className="mt-1 min-h-11 font-bold text-brand underline">
@@ -339,7 +344,9 @@ export default function Cookbook({ initialTab }: { initialTab: CookbookTab }) {
       )}
 
       <div role="tabpanel" aria-label={TAB_LABELS[tab]} className="mt-5">
-        {loading ? (
+        {tab === "shopping" ? (
+          <ShoppingList />
+        ) : loading ? (
           <p className="text-sm text-ink-soft">Loading your cookbook…</p>
         ) : tab === "saved" ? (
           saved.length ? (

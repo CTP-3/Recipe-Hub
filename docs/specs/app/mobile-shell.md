@@ -25,8 +25,10 @@ two-tap job.
   auth is not configured.
 
 ## Behavior
-- Every page renders inside a single column at most 390px wide (a 390x844
-  phone frame), centred on the cream page on wider screens. Screens have
+- Every page renders inside a fluid single column: full width on phones,
+  at most 45rem (720px) wide and centred on the cream page on tablets and
+  desktops, so rows never stretch across a wide screen. The bottom
+  navigation and the recipe save bar match the column width. Screens have
   20px side padding and content starts 56px from the top.
 - A fixed bottom navigation (surface background, 1.5px `#E2DAC0` top
   border, padding 12px 22px 24px plus the bottom safe area) has four 64px
@@ -79,7 +81,8 @@ two-tap job.
 | Open `/` | Explore, highlighted in the nav. |
 | Open `/recipes/abc` | Redirects to `/recipe/abc`, which has no bottom nav. |
 | Open `/my-recipes?tab=create&resumeSave=1` | Redirects to `/create?resumeSave=1`. |
-| Desktop browser 1440px wide | The app is a centred 390px column. |
+| Desktop browser 1440px wide | The app is a centred 720px column. |
+| Phone 390px wide | The column is the full screen width; no horizontal scrolling. |
 | Keyboard Tab from page load | "Skip to content" appears first, then the page, then the bottom nav. |
 | `GET /icons/99` | 404. |
 | Install on Android Chrome over HTTPS, share a TikTok | Recipe Hub is listed in the share sheet; choosing it opens `/create` with the shared text. |
@@ -89,7 +92,8 @@ two-tap job.
 - `curl -s localhost:3000/manifest.webmanifest` shows the name, colours,
   icons and `share_target`; `curl -I localhost:3000/icons/512` returns
   `image/png`.
-- In Chrome DevTools at 390×844, visit each tab: the active tab is
+- In Chrome DevTools at 390, 820, 1180 and 1440px wide, check there is no
+  horizontal scrolling. At 390×844, visit each tab: the active tab is
   highlighted and no content hides behind the nav. Repeat with "Emulate CSS
   prefers-reduced-motion: reduce" and confirm nothing animates.
 - Keyboard-only pass: every control is reachable and shows a focus ring.

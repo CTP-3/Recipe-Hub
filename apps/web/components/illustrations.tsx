@@ -4,6 +4,19 @@
 type ArtProps = { className?: string };
 
 // A cooking pot with steam, for empty states.
+// Empty shopping list: a line-drawn basket on a pale sage circle.
+export function BasketIllustration({ className = "h-32 w-32" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 160 160" className={className} aria-hidden="true" fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="80" cy="84" r="62" fill="#DDE5D0" />
+      <path d="M50 70 70 38M110 70 90 38" stroke="#9CAF88" strokeWidth="5" />
+      <path d="M30 70h100" stroke="#17372A" strokeWidth="5" />
+      <path d="m37 70 9 42a8 8 0 0 0 8 6h52a8 8 0 0 0 8-6l9-42" stroke="#0B6B3A" strokeWidth="5" />
+      <path d="M66 84v20M80 84v20M94 84v20" stroke="#9CAF88" strokeWidth="4" />
+    </svg>
+  );
+}
+
 export function PotIllustration({ className = "h-32 w-32" }: { className?: string }) {
   return (
     <svg viewBox="0 0 160 160" className={className} aria-hidden="true" fill="none">

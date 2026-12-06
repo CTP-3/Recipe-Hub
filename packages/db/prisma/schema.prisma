@@ -27,6 +27,7 @@ model User {
   savedRecipes  SavedRecipe[]
   boards        Board[]
   nutritionMappings NutritionMapping[]
+  shoppingItems ShoppingItem[]
   generatedRecipes GeneratedRecipe[]
 }
 
@@ -266,4 +267,42 @@ model NutritionMapping {
 
   @@unique([userId, normalizedName])
   @@index([nutritionReferenceId])
+}
+
+// Shopping list: one row per ingredient name + unit for a user, with the
+// recipes that contributed to it. See docs/specs/recipes/shopping-list.md.
+model ShoppingItem {
+  id             String   @id @default(cuid())
+  userId         String
+  name           String
+  normalizedName String
+  // Normalized unit ("tbsp", "clove"), or null for none.
+  unit           String?
+  // unit ?? "", so the unique key also covers rows without a unit.
+  unitKey        String   @default("")
+  quantity       Float?
+  checked        Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user    User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sources ShoppingItemSource[]
+
+  @@unique([userId, normalizedName, unitKey])
+  @@index([userId, checked])
+}
+
+// One recipe's share of a ShoppingItem. Re-adding the recipe replaces it.
+model ShoppingItemSource {
+  id          String   @id @default(cuid())
+  itemId      String
+  recipeKey   String
+  recipeTitle String
+  quantity    Float?
+  createdAt   DateTime @default(now())
+
+  item ShoppingItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([itemId, recipeKey])
+  @@index([recipeKey])
 }

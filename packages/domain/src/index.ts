@@ -1,6 +1,6 @@
 // Public entry point for @project/domain: validation and owner-scoped
 // database queries for saved recipes, boards, video recipe jobs, video URL
-// parsing and USDA nutrition lookups. The web app and worker import from here.
+// parsing, USDA nutrition lookups and the shopping list. The web app and worker import from here.
 
 export {
   boardNameSchema,
@@ -74,3 +74,22 @@ export {
   saveNutritionSelection,
   type NutritionFood,
 } from "./nutrition";
+export {
+  addRecipeToShoppingList,
+  clearCheckedShoppingItems,
+  cleanShoppingText,
+  deleteShoppingItem,
+  listShoppingItems,
+  mergeShoppingInputs,
+  normalizeShoppingName,
+  normalizeShoppingUnit,
+  SHOPPING_LIMITS,
+  shoppingAddSchema,
+  shoppingItemIdSchema,
+  shoppingPatchSchema,
+  singularize,
+  sumQuantities,
+  updateShoppingItem,
+  type ShoppingAddInput,
+  type ShoppingItemView,
+} from "./shopping";

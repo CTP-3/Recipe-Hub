@@ -1,6 +1,7 @@
 // Root layout wrapped around every page: fonts, theme, PWA metadata, and the
-// phone-sized app shell with the fixed bottom navigation. On wide screens the
-// app is a centered 390px column on the cream page. Content starts 56px from
+// app shell with the fixed bottom navigation. The shell is fluid: full width
+// on phones, capped at 45rem (720px) and centered on tablets and desktops so
+// rows never stretch across a wide screen. Content starts 56px from
 // the top and leaves room at the bottom for the nav (or the recipe save bar).
 import type { Metadata, Viewport } from "next";
 import { Fraunces, Nunito } from "next/font/google";
@@ -42,7 +43,7 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
-// Renders the current page inside the phone column, above the bottom nav.
+// Renders the current page inside the app column, above the bottom nav.
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${fraunces.variable} ${nunito.variable}`}>
@@ -53,7 +54,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         >
           Skip to content
         </a>
-        <div className="relative mx-auto min-h-dvh max-w-[390px] bg-cream">
+        <div className="relative mx-auto min-h-dvh max-w-[45rem] bg-cream">
           <main
             id="main"
             className="pb-[calc(7.5rem+env(safe-area-inset-bottom))] pt-[calc(56px+env(safe-area-inset-top))]"

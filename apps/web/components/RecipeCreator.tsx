@@ -750,6 +750,7 @@ export default function RecipeCreator({ sharedLink = null, shareHadNoLink = fals
           onBack={startOver}
           backLabel="Start a new recipe"
           signedIn={signedIn}
+          shoppingKey={generatedRecipeId ?? undefined}
           attribution={
             sourceType === "LINK" ? (
               <OriginalVideoAttribution

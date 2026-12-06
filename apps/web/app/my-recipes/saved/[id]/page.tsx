@@ -46,6 +46,7 @@ export default async function SavedRecipePage({
       backHref="/cookbook"
       backLabel="Back to Cookbook"
       signedIn
+      shoppingKey={generated?.id ?? `saved:${saved.id}`}
       attribution={
         source ? (
           <OriginalVideoAttribution

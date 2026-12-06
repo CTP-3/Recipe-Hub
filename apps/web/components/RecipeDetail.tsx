@@ -11,6 +11,7 @@
 // The main action (Save to cookbook) sits in a bar fixed to the bottom.
 import Link from "next/link";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import AddToShoppingList from "./AddToShoppingList";
 import RecipeCoverImage from "./RecipeCoverImage";
 import { IngredientNutritionSheet, NutritionPanel, useRecipeNutrition } from "./RecipeNutrition";
 import { BackIcon, ChevronRightIcon, ClockIcon, MinusIcon, PlusIcon, ShareIcon, UserIcon } from "./icons";
@@ -113,6 +114,9 @@ type Props = {
   footer?: React.ReactNode;
   // Nutrition needs a signed-in user; guests see a sign-in row instead.
   signedIn?: boolean;
+  // Stable id for "Add to shopping list" (re-adding updates instead of
+  // duplicating); the button is hidden without one.
+  shoppingKey?: string;
 };
 
 const ROUND_BUTTON =
@@ -192,6 +196,7 @@ export default function RecipeDetail({
   attribution,
   footer,
   signedIn = false,
+  shoppingKey,
 }: Props) {
   const base = baseServings(recipe.servings);
   // With known servings the stepper counts servings; otherwise it counts batches.
@@ -287,6 +292,17 @@ export default function RecipeDetail({
             </button>
           </div>
         </div>
+        {shoppingKey && (
+          <div className="mt-3">
+            <AddToShoppingList
+              recipeKey={shoppingKey}
+              recipeTitle={title}
+              ingredients={recipe.ingredients}
+              factor={factor}
+              signedIn={signedIn}
+            />
+          </div>
+        )}
         {recipe.ingredients.length ? (
           <ul className="mt-3 grid grid-cols-2 gap-2.5">
             {recipe.ingredients.map((item, index) => {
@@ -405,7 +421,7 @@ export default function RecipeDetail({
 
       {primaryAction && (
         <div
-          className={`fixed inset-x-0 z-50 mx-auto max-w-[390px] border-t-[1.5px] border-line bg-paper px-5 pt-3 ${
+          className={`fixed inset-x-0 z-50 mx-auto max-w-[45rem] border-t-[1.5px] border-line bg-paper px-5 pt-3 ${
             barAboveNav
               ? "bottom-[calc(87px+env(safe-area-inset-bottom))] pb-3"
               : "bottom-0 pb-[calc(28px+env(safe-area-inset-bottom))]"

@@ -31,7 +31,7 @@ export default function BottomNav() {
   return (
     <nav
       aria-label="Main"
-      className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-[390px] border-t-[1.5px] border-line bg-paper px-[22px] pb-[calc(24px+env(safe-area-inset-bottom))] pt-3"
+      className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-[45rem] border-t-[1.5px] border-line bg-paper px-[22px] pb-[calc(24px+env(safe-area-inset-bottom))] pt-3"
     >
       <ul className="flex items-end justify-between">
         {TABS.map(({ href, label, Icon, match }) => {

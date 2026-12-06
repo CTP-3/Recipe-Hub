@@ -62,6 +62,19 @@ export function scaleQuantity<T extends string | number | null | undefined>(
   return `${scaled}${rest}`;
 }
 
+// The leading amount of a quantity as one number and the text after it:
+// "1 1/2 cups" -> { amount: 1.5, rest: " cups" }. A range ("2-3 cloves")
+// gives its upper end. Null when the text does not start with an amount.
+export function splitLeadingAmount(quantity: string): { amount: number; rest: string } | null {
+  const match = LEADING.exec(quantity);
+  if (!match) return null;
+  const [, first, separator, second, rest] = match;
+  const low = parseAmount(first);
+  const high = second && separator ? parseAmount(second) : null;
+  const amount = high ?? low;
+  return amount === null || amount <= 0 ? null : { amount, rest };
+}
+
 // The number of servings a recipe states ("4", "4-6 servings", 4), or null
 // when it is missing or not a number.
 export function baseServings(servings: string | number | null | undefined): number | null {

@@ -57,6 +57,7 @@ store issue state. See [CONTRIBUTING](../../CONTRIBUTING.md) for the full arc.
 | [share-link-create](recipes/share-link-create.md) | feature | Create from a pasted/shared TikTok link or upload, clipboard offer, resumable progress | — |
 | [video-recipes](recipes/video-recipes.md) | feature | Cached video extraction, cover images, bookmarks, and opt-in Explore publishing | — |
 | [nutrition-lookup](recipes/nutrition-lookup.md) | feature | USDA nutrition search/confirm, recipe nutrition summary and ingredient sheet | 0009 |
+| [shopping-list](recipes/shopping-list.md) | feature | Add a recipe's scaled ingredients to a merged, per-user shopping list in Cookbook | 0009 |
 | [usda-api-lookup](nutrition/usda-api-lookup.md) | reference | USDA routes, Python endpoints, `USDA_API_KEY` setup and local curl checks | — |
 
 Feature specs live under `docs/specs/<domain>/`, grouped by the domain they

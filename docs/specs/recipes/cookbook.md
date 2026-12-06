@@ -10,7 +10,8 @@ folders they sorted them into, and the recipes they made from videos.
 ## Where it lives
 - `apps/web/app/cookbook/page.tsx` — signed-out prompt and starting tab.
 - `apps/web/components/cookbook/Cookbook.tsx` — the segmented Saved / Boards
-  / Transcribed screen.
+  / Transcribed / Shopping screen (Shopping: see
+  [shopping-list](shopping-list.md)).
 - `apps/web/app/my-recipes/saved/[id]/page.tsx` — saved recipe detail.
 - `apps/web/app/recipe/[id]/page.tsx` — generated recipe detail
   (`/recipes/:id` redirects here).
@@ -25,8 +26,9 @@ folders they sorted them into, and the recipes they made from videos.
 ## Behavior
 - `/cookbook` is headed "Cookbook" (Fraunces 34px) with "Everything you
   saved or transcribed", then a segmented control (track `#E8E3D0`) with
-  Saved, Boards and Transcribed. Boards is the default; `?tab=saved` or
-  `?tab=transcriptions` opens that tab; switching tabs updates the URL
+  Saved, Boards, Transcribed and Shopping. Boards is the default;
+  `?tab=saved` or `?tab=transcriptions` opens that tab and
+  `/cookbook/shopping` opens Shopping; switching tabs updates the URL
   without adding history entries.
 - Signed-out visitors see a friendly prompt with a Sign in link to
   `/account` instead of the tabs.
@@ -58,7 +60,8 @@ folders they sorted them into, and the recipes they made from videos.
   ingredient cards (blush, mint, sand, sky), each with an ingredient icon
   chosen by name, the name, and an amount pill; a collapsed **Steps · N
   steps** row that expands to the oven temperature (when known) and the
-  numbered steps; a collapsed **Nutrition** row (USDA estimate per serving,
+  numbered steps (an **Add to shopping list** button sits under the
+  Ingredients heading, see [shopping-list](shopping-list.md)); a collapsed **Nutrition** row (USDA estimate per serving,
   see [nutrition-lookup](nutrition-lookup.md)); then tips, publish/regenerate controls, and a note naming
   who added the recipe plus the AI disclaimer. **Save to cookbook** (52px
   emerald pill with a bookmark icon) sits in a bar fixed to the bottom. The
