@@ -4,9 +4,9 @@
 // Create result: round back (and optional share) buttons; the title with time
 // and servings beside a round cover (or dish art); the original-video credit;
 // "Ingredients" with a servings stepper and one card of plain rows (name on
-// the left in Fraunces, the scaled amount on the right, or an italic "Not
-// specified"); the Nutrition card, only when an estimate exists
-// (RecipeNutrition.tsx); a collapsed "Steps" row that expands; then tips,
+// the left in Fraunces, the scaled amount on the right, or just the name);
+// the Nutrition card, only when an estimate exists (RecipeNutrition.tsx);
+// "Steps" listed in full in a card like the ingredients; then tips,
 // extra actions and the footer. A bar fixed to the bottom holds "Add to list"
 // and the main action (Save to cookbook).
 import Link from "next/link";
@@ -14,7 +14,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import AddToShoppingList from "./AddToShoppingList";
 import RecipeCoverImage from "./RecipeCoverImage";
 import { NutritionCard, nutritionEstimate, useRecipeNutrition } from "./RecipeNutrition";
-import { BackIcon, ChevronRightIcon, ClockIcon, MinusIcon, PlusIcon, ShareIcon, UserIcon } from "./icons";
+import { BackIcon, ClockIcon, MinusIcon, PlusIcon, ShareIcon, UserIcon } from "./icons";
 import { DISH_ART } from "./illustrations";
 import { baseServings, scaleQuantity } from "../lib/scale-quantity";
 import { formatShoppingAmount, toShoppingInput } from "../lib/shopping";
@@ -334,40 +334,32 @@ export default function RecipeDetail({
 
       <NutritionCard estimate={estimate} />
 
-      <details className="group rounded-[22px] border-[1.5px] border-line bg-paper">
-        <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-5 py-3.5 [&::-webkit-details-marker]:hidden">
-          <h2 className="font-display text-[1.375rem] font-bold">Steps</h2>
-          <span className="flex items-center gap-1.5 text-base text-ink-soft">
-            {stepCount} step{stepCount === 1 ? "" : "s"}
-            <ChevronRightIcon width={20} height={20} className="transition group-open:rotate-90" />
-          </span>
-        </summary>
-        <div className="px-4 pb-4">
-          {known(recipe.temperature) && (
-            <p className="mb-3 text-sm font-bold">Oven: {recipe.temperature}</p>
-          )}
-          {stepCount ? (
-            <ol className="space-y-3">
-              {recipe.instructions.map((step, index) => (
-                <li key={index} className="flex gap-3">
-                  <span
-                    aria-hidden="true"
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sage-soft font-display font-bold text-brand"
-                  >
-                    {index + 1}
-                  </span>
-                  <p className="pt-1 leading-relaxed">
-                    <span className="sr-only">Step {index + 1}: </span>
-                    {typeof step === "string" ? step : step.instruction}
-                  </p>
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <p className="text-sm text-ink-soft">No steps identified.</p>
-          )}
-        </div>
-      </details>
+      <section aria-labelledby="steps-heading">
+        <h2 id="steps-heading" className="font-display text-[1.75rem] font-bold">
+          Steps
+        </h2>
+        {known(recipe.temperature) && <p className="mt-2 text-sm font-bold">Oven: {recipe.temperature}</p>}
+        {stepCount ? (
+          <ol className="mt-3 divide-y-[1.5px] divide-divider rounded-[22px] border-[1.5px] border-line bg-paper">
+            {recipe.instructions.map((step, index) => (
+              <li key={index} className="flex gap-3 px-5 py-3.5">
+                <span
+                  aria-hidden="true"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sage-soft font-display font-bold text-brand"
+                >
+                  {index + 1}
+                </span>
+                <p className="min-w-0 break-words pt-1 leading-relaxed">
+                  <span className="sr-only">Step {index + 1}: </span>
+                  {typeof step === "string" ? step : step.instruction}
+                </p>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="mt-3 text-sm text-ink-soft">No steps identified.</p>
+        )}
+      </section>
 
       {recipe.tips?.length ? (
         <section aria-labelledby="tips-heading" className="rounded-[18px] bg-sage-soft p-4">

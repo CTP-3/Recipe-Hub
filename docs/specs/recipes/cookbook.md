@@ -52,8 +52,8 @@ into. A recipe page has to be quick to read in the kitchen.
   profile, an outlined **Original** button opening the video in a new tab —
   the video is never re-hosted); "Ingredients" with the servings stepper;
   one card of ingredient rows; the Nutrition card when an estimate exists;
-  a collapsed **Steps · N steps** row that expands to the oven temperature
-  (when known) and the numbered steps; tips; for an admin only,
+  **Steps**, always shown in full like the ingredients: the oven
+  temperature (when known) and one card of numbered step rows; tips; for an admin only,
   **Unpublish from Explore** (see [video-recipes.md](video-recipes.md));
   and a note naming who added the recipe plus the AI disclaimer. There is no
   publish, regenerate or edit control for anyone else.
@@ -91,7 +91,7 @@ into. A recipe page has to be quick to read in the kitchen.
 | Signed out, open `/cookbook` | Log-in prompt; no data requests. |
 | `/cookbook` | Opens on Recipes with "5 saved recipes". |
 | `/cookbook?tab=boards` | Redirects to `/cookbook/cookbooks`. |
-| Recipe with 6 instructions | The Steps row reads "6 steps"; tapping it shows them. |
+| Recipe with 6 instructions | All 6 numbered steps are listed under "Steps", no tap needed. |
 | Recipe says 4 servings, tap + twice | "6 servings"; `1 1/2 cups` becomes `2 1/4 cups`. |
 | Recipe has no servings, tap + | "2× batch"; amounts double. |
 | Ingredient "Salt" with no amount | Row reads just "Salt". |
