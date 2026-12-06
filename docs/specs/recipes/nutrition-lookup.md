@@ -10,22 +10,33 @@ estimate only when it can stand behind it, and show nothing otherwise.
 
 ## Where it lives
 - `apps/web/app/api/nutrition/recipe/route.ts` — per-ingredient USDA matches
-  for a whole recipe.
+  for a whole recipe; `apps/web/lib/nutrition-lookup.ts` resolves each name.
+- `apps/web/lib/nutrition-matching.ts` — `matchScore`, `MIN_MATCH_SCORE`,
+  `chooseCandidate`, `NUTRITION_OVERRIDES`.
+- `apps/web/lib/parse-quantity.ts` (mirrored by
+  `services/recipe-extraction/quantity.py`) — amount and unit from quantity
+  text; cases shared in `tests/fixtures/quantity-cases.json`.
+- `apps/web/lib/nutrition-densities.ts` — approximate density and count
+  tables.
 - `apps/web/app/api/recipes/service-url.ts` — resolves the Python service.
 - `services/recipe-extraction/main.py`, `nutrition.py` — USDA search and
   food-detail endpoints (server-side; see
   [usda-api-lookup.md](../nutrition/usda-api-lookup.md)).
 - `apps/web/lib/nutrition-math.ts` — grams conversion, macro totals,
-  `NUTRITION_MIN_COUNTED_SHARE`, `hasEnoughForEstimate`.
+  `NUTRITION_MIN_COUNTED_SHARE`, `hasEnoughForEstimate`,
+  `isNegligibleIngredient`.
 - `apps/web/components/RecipeNutrition.tsx` — `useRecipeNutrition`,
   `nutritionEstimate`, `NutritionCard`; used by `RecipeDetail.tsx`.
 - `packages/domain/src/nutrition.ts` — name cleaning, cached references,
   user mapping reads.
 - `packages/db/prisma/schema.prisma` — `NutritionReference`,
   `NutritionMapping`.
+- `scripts/backfill-ingredient-units.ts` — one-off rewrite of stored
+  recipes into the split quantity/unit form (dry run unless `--apply`).
 - Tests: `tests/nutrition-math.test.ts`, `tests/nutrition-estimate.test.ts`,
-  `tests/nutrition-recipe-route.test.ts`,
-  `services/recipe-extraction/tests/test_nutrition.py`.
+  `tests/nutrition-matching.test.ts`, `tests/nutrition-recipe-route.test.ts`,
+  `tests/parse-quantity.test.ts`,
+  `services/recipe-extraction/tests/test_nutrition.py`, `test_quantity.py`.
 
 ## Behavior
 - `POST /api/nutrition/recipe { names: string[] }` requires a session (401
@@ -33,26 +44,49 @@ estimate only when it can stand behind it, and show nothing otherwise.
   Names are cleaned (NFKC, control characters and stray symbols removed,
   whitespace collapsed; 2–160 characters with a letter) before any lookup;
   an unusable name is skipped. Each distinct name is looked up once, four at
-  a time: the user's own `NutritionMapping` (`mapped`); else a cached
-  `NutritionReference`, generic foods preferred (`auto`); else USDA's best
-  generic match through the Python service, its full record fetched,
-  validated and cached (`auto`). The response is
+  a time: the user's own `NutritionMapping` (`mapped`); else a pinned
+  override (`NUTRITION_OVERRIDES`: salt, pepper, flour, burger sauce,
+  cornstarch, egg, chicken breast, vinegar and their variants); else the
+  best cached generic `NutritionReference`; else a USDA search limited to
+  Foundation, SR Legacy and FNDDS, then Branded only if no generic food
+  scores at least `MIN_MATCH_SCORE` (0.6); the chosen record is fetched,
+  validated and cached (all `auto`). Below the minimum score the name is
+  not matched. Among generic foods that pass, the higher score wins, then
+  Foundation/SR Legacy over FNDDS, then the shorter description. The
+  response is
   `{ items: [{ name, source, food }] }` in request order; a name that finds
   nothing or fails is `source: "none"`, `food: null` and never fails the
   whole response.
-- An ingredient is **counted** when its amount converts to grams without
-  guessing: mass units directly; volume units through the food's USDA
-  portion weights (or a density from another volume portion); counted items
-  ("2 cloves", "1 large") through a matching USDA portion. "To taste",
-  unknown units and amounts the recipe does not give are not counted.
-- An estimate **exists** when at least `NUTRITION_MIN_COUNTED_SHARE` (half)
-  of the ingredients are counted (`hasEnoughForEstimate`). The page skips
+- Quantities are read as a number and a unit, whether the unit is in the
+  unit field or inside the text: "2 tbsp", "1/2 tsp", "1 1/2 cups",
+  "800g", "800 g", "2", "2 large". Units normalize to g, kg, oz, lb, ml, l,
+  tsp, tbsp, cup, fl_oz or count (with an optional size word). Extraction
+  stores them split; older rows are read the same way.
+- An ingredient is **counted** when its amount converts to grams: mass
+  units directly; volume units through the food's USDA portion weights
+  (a plain "1 tbsp" portion first, then one like "serving (2 tbsp)", then a
+  density from another volume portion), else the approximate density
+  table; counted items ("2 cloves", "1 large", "2") through a matching USDA
+  portion, else the approximate count table (large egg ≈ 50 g). "To taste",
+  unknown units and sizes, and amounts the recipe does not give are not
+  counted.
+- **Negligible** ingredients — salt, pepper, dried spices (including
+  garlic/onion/chili *powder*), herbs and water — are left out of the
+  threshold on both sides. Their grams still add to the totals when they
+  convert.
+- `NUTRITION_MIN_COUNTED_SHARE` (0.5) measures counted non-negligible
+  ingredients ÷ all non-negligible ingredients. An estimate **exists** when
+  that share is at least one half (`hasEnoughForEstimate`). The page skips
   the lookup entirely when fewer than that share even have a measurable
   amount.
 - When an estimate exists, signed-in users see a sage card after the
   ingredients: "Nutrition · estimate per serving" with four columns —
-  kcal, protein, carbs, fat (grams). Recipes without stated servings show
-  the current batch instead. Without an estimate — signed out, loading,
+  kcal, protein, carbs, fat (grams), and "Based on 6 of 10 ingredients"
+  (counted / total, negligible ones excluded). Recipes without a positive
+  servings value show the whole recipe — "estimate · whole recipe", or
+  "estimate · whole recipe × 2" when the stepper is at 2 batches; servings
+  are never inferred and nothing is divided by a missing or zero value.
+  Without an estimate — signed out, loading,
   lookup failed, or too little counted — there is no card, placeholder or
   error; the rest of the recipe always renders.
 - Ingredient rows are not interactive; there is no per-ingredient lookup
@@ -64,9 +98,13 @@ estimate only when it can stand behind it, and show nothing otherwise.
 
 | State / input | Behavior |
 |---|---|
-| Signed in, 6 of 8 ingredients counted | Card with per-serving kcal, protein, carbs, fat. |
+| Signed in, 6 of 8 ingredients counted | Card with per-serving kcal, protein, carbs, fat; "Based on 6 of 8 ingredients". |
 | 3 of 8 counted | No card. |
 | 1 of 2 counted | Card (exactly half). |
+| 14 ingredients, 4 of them salt/pepper/spices, 6 of the other 10 counted, no servings | Card: "estimate · whole recipe", "Based on 6 of 10 ingredients". |
+| "flour" | Pinned to all-purpose wheat flour, not a search result. |
+| A name whose best generic match scores below 0.6 | Branded match if one passes, else not matched. |
+| "5 tbsp" burger sauce, USDA portions "1 tbsp" 16 g and "serving (2 tbsp)" 30 g | 80 g. |
 | Signed out | No card; no nutrition request. |
 | Python service down | No card; recipe renders normally. |
 | Servings stepper 4 → 6 | Per-serving values stay the same. |
@@ -74,19 +112,30 @@ estimate only when it can stand behind it, and show nothing otherwise.
 | Name `"<>{}"` | Skipped (`source: "none"`). |
 
 ## Verify
-- `pnpm test` (the three nutrition test files above; the threshold is
-  covered at, just below and just above one half), `pnpm typecheck`,
-  `pnpm build`; `cd services/recipe-extraction && python3 -m unittest
-  tests.test_nutrition tests.test_api_routes -v`.
+- `pnpm test` (the nutrition and quantity test files above; the threshold
+  is covered at, just below and just above one half, and on the extracted
+  "McChicken Burger at Home" recipe), `pnpm typecheck`, `pnpm build`;
+  `cd services/recipe-extraction && python3 -m unittest
+  tests.test_nutrition tests.test_api_routes tests.test_quantity -v`.
 - With `USDA_API_KEY` set and signed in: a recipe with mostly weighed
   amounts shows the card; one with mostly "to taste" shows none. Stop the
   Python service and reload: the recipe renders, no card, no error.
 - Check that the USDA key appears in no browser request, URL or log line.
 
 ## Constraints & decisions
-- Totals never guess a weight; an estimate built from fewer than half the
-  ingredients is hidden rather than shown with a caveat, so a visible
-  number is always reasonably grounded.
+- Weights come from USDA portions first. The density and count tables are
+  approximate by design (one editable file) and only fill gaps USDA leaves,
+  mostly Branded foods, which have no portions. An estimate built from
+  fewer than half the relevant ingredients is hidden rather than shown with
+  a caveat, so a visible number is reasonably grounded; the card always
+  says "estimate" and how many ingredients it rests on.
+- Salt, spices and herbs would otherwise sink most recipes below the
+  threshold while adding almost nothing, so they do not count either way.
+- Servings are not inferred: a guessed divisor would present an invented
+  number as per-serving. Whole-recipe totals are true to what was counted.
+- Generic USDA foods (Foundation, SR Legacy, FNDDS) beat Branded ones; a
+  Branded label describes one product. Overrides pin names that search
+  reliably gets wrong; the scoring is a word-overlap heuristic.
 - USDA access stays in the existing FastAPI service; no new deployable.
 - Automatic matches are cached as shared references but never saved as a
   user's choice. Existing `NutritionMapping` rows are still honoured.
@@ -96,4 +145,4 @@ estimate only when it can stand behind it, and show nothing otherwise.
 ## Out of scope
 - Choosing a different USDA match per ingredient.
 - Nutrients beyond calories, protein, carbs and fat.
-- Bulk USDA ingestion, fuzzy matching, nutrition at extraction time.
+- Bulk USDA ingestion, nutrition at extraction time, inferring servings.

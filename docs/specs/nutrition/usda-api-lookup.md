@@ -8,8 +8,8 @@ Provide authenticated, reusable nutrition references for ingredients through USD
 
 1. A recipe page sends a signed-in user's ingredient names to `POST /api/nutrition/recipe`.
 2. The Next.js route validates the payload with Zod and resolves the current Auth.js user.
-3. For each name the domain layer checks the user's saved `NutritionMapping`, then cached `NutritionReference` records.
-4. Otherwise Next.js calls the FastAPI service at `/nutrition/search` (via `recipeServiceUrl()`), picks the best generic match and fetches the full record from `/nutrition/foods/{fdc_id}`.
+3. For each name `apps/web/lib/nutrition-lookup.ts` checks the user's saved `NutritionMapping`, then a pinned override (`NUTRITION_OVERRIDES`), then cached generic `NutritionReference` records.
+4. Otherwise Next.js calls the FastAPI service at `/nutrition/search` (via `recipeServiceUrl()`) with `dataTypes: ["Foundation", "SR Legacy", "Survey (FNDDS)"]`, then `["Branded"]` only if no generic result scores at least `MIN_MATCH_SCORE`, and fetches the chosen record from `/nutrition/foods/{fdc_id}`. Below the minimum nothing is matched.
 5. Zod validates the record before it is cached as a shared `NutritionReference`.
 
 ## Routes
@@ -37,6 +37,8 @@ USDA_API_KEY=your_usda_api_key
 Do not commit the real `.env` file. The committed `.env.example` documents the required variable. Get a free key at https://fdc.nal.usda.gov/api-key-signup. Docker Compose already loads this file for the extraction service (`env_file` in `docker-compose.yml`).
 
 The service sends the key in the `X-Api-Key` header, never as a query parameter, so it does not appear in logged URLs. Ingredient names are cleaned and validated before they are sent, and search results are cached in memory for 24 hours.
+
+`POST /nutrition/search` takes `{ "name": string, "dataTypes"?: [...] }`. `dataTypes` is an optional subset (1–4) of `Foundation`, `SR Legacy`, `Survey (FNDDS)`, `Branded`; omitted, all four are searched. Each search asks USDA for 25 results; the cache key includes the data types.
 
 ## Database models
 
