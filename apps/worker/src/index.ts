@@ -31,8 +31,10 @@ import {
 } from "@project/services";
 import { log } from "@project/log";
 import { runExtractionWithRetry } from "./extraction-retry";
+import { publicFailureMessage } from "./failure-message";
 
 // How often to check an empty queue.
+
 const POLL_MS = 2_000;
 // A message is leased briefly and renewed while its job runs, so a job whose
 // worker died becomes visible again within LEASE_SECONDS.
@@ -181,10 +183,7 @@ async function processRecipeExtraction(
     log.info({ sourceId }, "recipe extraction completed");
   } catch (error) {
     if (stopping) return;
-    await failVideoSource(
-      sourceId,
-      error instanceof Error ? error.message : "Recipe extraction failed.",
-    );
+    await failVideoSource(sourceId, publicFailureMessage(error));
     log.error(
       { sourceId, error: error instanceof Error ? error.message : "unknown" },
       "recipe extraction failed",

@@ -284,10 +284,9 @@ async function submitLink(
     });
     return sourceResponse(source, accessToken, true, userId, "queued");
   } catch (error) {
-    await failVideoSource(
-      result.source.id,
-      error instanceof Error ? error.message : "Unable to queue video extraction.",
-    );
+    // A fixed message: the job's error is shown to the client, raw errors
+    // never are (they are logged below).
+    await failVideoSource(result.source.id, "Unable to queue video extraction.");
     console.error("Unable to queue video extraction:", error);
     return errorResponse("QUEUE_UNAVAILABLE", "Unable to start recipe extraction.", 503);
   }
@@ -370,10 +369,9 @@ async function submitUpload(
     await enqueue("recipe.extraction", { sourceId: result.source.id });
     return sourceResponse(result.source, accessToken, true, userId, "queued");
   } catch (error) {
-    await failVideoSource(
-      result.source.id,
-      error instanceof Error ? error.message : "Unable to store uploaded video.",
-    );
+    // A fixed message: the job's error is shown to the client, raw errors
+    // never are (they are logged below).
+    await failVideoSource(result.source.id, "Unable to store uploaded video.");
     console.error("Unable to queue uploaded video:", error);
     return errorResponse("QUEUE_UNAVAILABLE", "Unable to start recipe extraction.", 503);
   }
