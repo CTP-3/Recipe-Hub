@@ -289,10 +289,12 @@ type Props = {
   sharedLink?: string | null;
   // True when something was shared but it held no TikTok link.
   shareHadNoLink?: boolean;
+  // Signed in: the result shows nutrition (guests see a sign-in row).
+  signedIn?: boolean;
 };
 
 // Holds the form state, the job progress and the finished recipe.
-export default function RecipeCreator({ sharedLink = null, shareHadNoLink = false }: Props) {
+export default function RecipeCreator({ sharedLink = null, shareHadNoLink = false, signedIn = false }: Props) {
   const inputId = useId();
 
   const [video, setVideo] = useState<File | null>(null);
@@ -747,6 +749,7 @@ export default function RecipeCreator({ sharedLink = null, shareHadNoLink = fals
           coverSrc={coverImageUrl}
           onBack={startOver}
           backLabel="Start a new recipe"
+          signedIn={signedIn}
           attribution={
             sourceType === "LINK" ? (
               <OriginalVideoAttribution

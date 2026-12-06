@@ -58,7 +58,8 @@ folders they sorted them into, and the recipes they made from videos.
   ingredient cards (blush, mint, sand, sky), each with an ingredient icon
   chosen by name, the name, and an amount pill; a collapsed **Steps · N
   steps** row that expands to the oven temperature (when known) and the
-  numbered steps; then tips, publish/regenerate controls, and a note naming
+  numbered steps; a collapsed **Nutrition** row (USDA estimate per serving,
+  see [nutrition-lookup](nutrition-lookup.md)); then tips, publish/regenerate controls, and a note naming
   who added the recipe plus the AI disclaimer. **Save to cookbook** (52px
   emerald pill with a bookmark icon) sits in a bar fixed to the bottom. The
   recipe description, the transcript and on-screen text (OCR) are kept with
@@ -70,7 +71,8 @@ folders they sorted them into, and the recipes they made from videos.
   counts batches (1×, 2×, …) instead.
 - Ingredient cards show the name and amount; only model-estimated amounts
   carry an "est." marker, and missing amounts say "amount not given" — the
-  frontend never invents quantities.
+  frontend never invents quantities. Signed in, tapping a card opens that
+  ingredient's nutrition sheet; signed out, cards are not interactive.
 - Saved reads, details, moves and deletes are scoped to the session user;
   foreign and unknown recipes return 404.
 

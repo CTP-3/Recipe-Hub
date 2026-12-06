@@ -31,6 +31,8 @@ from openai import OpenAI, OpenAIError
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
+from nutrition import cached_search_ingredient, clean_ingredient_name, get_food_details
+
 app = FastAPI(title="Recipe Hub Extraction API")
 
 MAX_UPLOAD_SIZE = 25 * 1024 * 1024
@@ -708,3 +710,53 @@ async def transcribe_panoscribe(video: UploadFile = File(...)):
             path.unlink(missing_ok=True)
     finally:
         await video.close()
+
+
+# ---- USDA nutrition lookup (see nutrition.py). The USDA key stays here on
+# the server; the web app reaches these through /api/nutrition/*. ----
+
+class NutritionSearchRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=160)
+
+
+@app.post("/nutrition/search")
+def nutrition_search(request: NutritionSearchRequest):
+    """Search USDA FoodData Central and return lightweight food candidates."""
+    name = clean_ingredient_name(request.name)
+    if name is None:
+        raise HTTPException(400, "Ingredient name must contain 2-160 characters, including a letter.")
+
+    try:
+        return {"results": cached_search_ingredient(name)}
+    except RuntimeError as error:
+        raise HTTPException(503, str(error)) from error
+    except requests.RequestException as error:
+        logger.warning("USDA food search failed: %s", error)
+        raise HTTPException(502, "USDA FoodData Central search failed.") from error
+    except (ValueError, KeyError, TypeError) as error:
+        logger.exception("USDA returned an invalid search response")
+        raise HTTPException(502, "USDA returned an invalid search response.") from error
+
+
+@app.get("/nutrition/foods/{fdc_id}")
+def nutrition_food_details(fdc_id: int):
+    """Retrieve the complete USDA record for a selected FDC identifier."""
+    if fdc_id <= 0:
+        raise HTTPException(400, "FDC ID must be a positive integer.")
+
+    try:
+        return get_food_details(fdc_id)
+    except RuntimeError as error:
+        raise HTTPException(503, str(error)) from error
+    except requests.HTTPError as error:
+        status = error.response.status_code if error.response is not None else None
+        if status == 404:
+            raise HTTPException(404, "USDA food record was not found.") from error
+        logger.warning("USDA food detail request failed: %s", error)
+        raise HTTPException(502, "Unable to retrieve USDA food details.") from error
+    except requests.RequestException as error:
+        logger.warning("USDA food detail request failed: %s", error)
+        raise HTTPException(502, "Unable to retrieve USDA food details.") from error
+    except (ValueError, KeyError, TypeError) as error:
+        logger.exception("USDA returned an invalid food record")
+        raise HTTPException(502, "USDA returned an invalid food record.") from error

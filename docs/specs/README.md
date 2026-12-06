@@ -56,6 +56,8 @@ store issue state. See [CONTRIBUTING](../../CONTRIBUTING.md) for the full arc.
 | [boards](recipes/boards.md) | feature | Owner-scoped folders for saved recipes | — |
 | [share-link-create](recipes/share-link-create.md) | feature | Create from a pasted/shared TikTok link or upload, clipboard offer, resumable progress | — |
 | [video-recipes](recipes/video-recipes.md) | feature | Cached video extraction, cover images, bookmarks, and opt-in Explore publishing | — |
+| [nutrition-lookup](recipes/nutrition-lookup.md) | feature | USDA nutrition search/confirm, recipe nutrition summary and ingredient sheet | 0009 |
+| [usda-api-lookup](nutrition/usda-api-lookup.md) | reference | USDA routes, Python endpoints, `USDA_API_KEY` setup and local curl checks | — |
 
 Feature specs live under `docs/specs/<domain>/`, grouped by the domain they
 describe. In this template repo the `items/` domain is a worked demonstration;

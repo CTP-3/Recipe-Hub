@@ -4,6 +4,7 @@
 // those params and offers to start with it. The params are read here and not
 // logged or stored.
 import RecipeCreator from "../../components/RecipeCreator";
+import { sessionUser } from "../../lib/session";
 import { extractTikTokUrlFrom } from "../../lib/tiktok-url";
 
 export const dynamic = "force-dynamic";
@@ -25,5 +26,9 @@ export default async function CreatePage({
   const sharedLink = extractTikTokUrlFrom(url, text, title);
   const somethingShared = Boolean(url?.trim() || text?.trim() || title?.trim());
 
-  return <RecipeCreator sharedLink={sharedLink} shareHadNoLink={somethingShared && !sharedLink} />;
+  const signedIn = Boolean(await sessionUser());
+
+  return (
+    <RecipeCreator sharedLink={sharedLink} shareHadNoLink={somethingShared && !sharedLink} signedIn={signedIn} />
+  );
 }

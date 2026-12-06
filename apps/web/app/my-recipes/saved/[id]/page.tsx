@@ -45,6 +45,7 @@ export default async function SavedRecipePage({
       coverSrc={generated?.coverImageKey ? `/api/recipes/media/${generated.id}` : null}
       backHref="/cookbook"
       backLabel="Back to Cookbook"
+      signedIn
       attribution={
         source ? (
           <OriginalVideoAttribution

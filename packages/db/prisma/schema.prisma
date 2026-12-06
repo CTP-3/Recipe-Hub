@@ -26,6 +26,7 @@ model User {
   recipes       Recipe[]
   savedRecipes  SavedRecipe[]
   boards        Board[]
+  nutritionMappings NutritionMapping[]
   generatedRecipes GeneratedRecipe[]
 }
 
@@ -225,4 +226,44 @@ model Ingredient {
   fats          Float
   optional      Boolean  
   recipe        Recipe[]
+}
+
+// USDA FoodData Central records, cached and shared by all users, and each
+// user's chosen record per ingredient name. See docs/specs/recipes/nutrition-lookup.md.
+model NutritionReference {
+  id              String   @id @default(cuid())
+  fdcId           Int      @unique
+  description     String
+  dataType        String?
+  nutrients       Json
+  portions        Json?
+  basisQuantity   Float?
+  basisUnit       String?
+  servingSize     Float?
+  servingSizeUnit String?
+  source          String   @default("USDA")
+  sourceRelease   String?
+  fetchedAt       DateTime @default(now())
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  mappings NutritionMapping[]
+
+  @@index([description])
+}
+
+model NutritionMapping {
+  id                   String   @id @default(cuid())
+  userId               String
+  normalizedName       String
+  nutritionReferenceId String
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  nutritionReference NutritionReference @relation(fields: [nutritionReferenceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, normalizedName])
+  @@index([nutritionReferenceId])
 }

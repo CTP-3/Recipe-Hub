@@ -1,6 +1,6 @@
 // Public entry point for @project/domain: validation and owner-scoped
-// database queries for saved recipes, video recipe jobs, and video URL
-// parsing. The web app and worker import from here.
+// database queries for saved recipes, boards, video recipe jobs, video URL
+// parsing and USDA nutrition lookups. The web app and worker import from here.
 
 export {
   boardNameSchema,
@@ -58,3 +58,19 @@ export {
   VIDEO_PLATFORM_HOSTS,
 } from "./video-url";
 export type { ParsedVideoUrl, VideoPlatform } from "./video-url";
+export {
+  cacheNutritionReference,
+  cleanIngredientName,
+  findNutritionMatch,
+  findNutritionReference,
+  linkExistingNutrition,
+  normalizeIngredientName,
+  nutritionCandidateSchema,
+  nutritionCandidatesResponseSchema,
+  nutritionConfirmSchema,
+  nutritionFoodSchema,
+  nutritionRecipeSchema,
+  nutritionSearchSchema,
+  saveNutritionSelection,
+  type NutritionFood,
+} from "./nutrition";

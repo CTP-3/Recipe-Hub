@@ -5,14 +5,18 @@
 // time and servings beside a 164px round cover (or dish art); the original-
 // video credit; "Ingredients" with a servings stepper that scales amounts and
 // a 2-column grid of pastel ingredient cards; a collapsed "Steps" row that
-// expands to the numbered steps; then tips, extra actions and the footer.
+// expands to the numbered steps; a collapsed "Nutrition" row (USDA estimate,
+// see RecipeNutrition.tsx); then tips, extra actions and the footer. For
+// signed-in users each ingredient card opens its nutrition sheet.
 // The main action (Save to cookbook) sits in a bar fixed to the bottom.
 import Link from "next/link";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import RecipeCoverImage from "./RecipeCoverImage";
+import { IngredientNutritionSheet, NutritionPanel, useRecipeNutrition } from "./RecipeNutrition";
 import { BackIcon, ChevronRightIcon, ClockIcon, MinusIcon, PlusIcon, ShareIcon, UserIcon } from "./icons";
 import { DISH_ART, ingredientIcon } from "./illustrations";
 import { baseServings, scaleQuantity } from "../lib/scale-quantity";
+import type { IngredientInput } from "../lib/nutrition-math";
 
 export type DetailIngredient =
   | string
@@ -79,6 +83,13 @@ function describeIngredient(item: DetailIngredient, factor: number) {
   };
 }
 
+// Unscaled name/quantity/unit for the nutrition maths. Plain-text ingredients
+// have no separate amount, so they are looked up but not counted.
+function nutritionInput(item: DetailIngredient): IngredientInput {
+  if (typeof item === "string") return { name: item, quantity: null, unit: null };
+  return { name: item.name ?? item.item ?? "", quantity: item.quantity ?? null, unit: item.unit ?? null };
+}
+
 type Props = {
   recipe: DetailRecipe;
   coverSrc: string | null;
@@ -100,6 +111,8 @@ type Props = {
   attribution?: React.ReactNode;
   // Notes after everything else (disclaimers).
   footer?: React.ReactNode;
+  // Nutrition needs a signed-in user; guests see a sign-in row instead.
+  signedIn?: boolean;
 };
 
 const ROUND_BUTTON =
@@ -178,6 +191,7 @@ export default function RecipeDetail({
   actions,
   attribution,
   footer,
+  signedIn = false,
 }: Props) {
   const base = baseServings(recipe.servings);
   // With known servings the stepper counts servings; otherwise it counts batches.
@@ -188,6 +202,14 @@ export default function RecipeDetail({
   const stepCount = recipe.instructions.length;
   const servingsLabel = base ? `${count} serving${count === 1 ? "" : "s"}` : `${count}× batch`;
   const Art = artFor(title);
+  const nutritionInputs = useMemo(() => recipe.ingredients.map(nutritionInput), [recipe.ingredients]);
+  const nutrition = useRecipeNutrition(nutritionInputs);
+  // Index of the ingredient whose nutrition sheet is open.
+  const [sheetIndex, setSheetIndex] = useState<number | null>(null);
+  function openSheet(index: number) {
+    if (nutrition.status === "idle" || nutrition.status === "error") void nutrition.load();
+    setSheetIndex(index);
+  }
   const stepButton =
     "relative flex h-[34px] w-[34px] items-center justify-center rounded-full disabled:opacity-40 before:absolute before:-inset-[5px]";
 
@@ -270,15 +292,33 @@ export default function RecipeDetail({
             {recipe.ingredients.map((item, index) => {
               const { name, amount, estimated } = describeIngredient(item, factor);
               const Icon = ingredientIcon(name, index);
-              return (
-                <li key={index} className={`rounded-[18px] p-3 ${TINTS[index % TINTS.length]}`}>
+              const tint = TINTS[index % TINTS.length];
+              const content = (
+                <>
                   <Icon className="h-11 w-11" />
-                  <p className="mt-2 font-display text-base font-bold leading-snug">{name}</p>
+                  <span className="mt-2 block font-display text-base font-bold leading-snug">{name}</span>
                   {amount !== null && (
                     <span className="mt-1.5 inline-flex items-center gap-1 rounded-xl bg-paper px-2.5 py-1 text-xs font-bold">
                       {estimated && <span className="text-ink-soft">est.</span>}
                       {amount || "amount not given"}
                     </span>
+                  )}
+                </>
+              );
+              return (
+                <li key={index} className="flex">
+                  {signedIn ? (
+                    <button
+                      type="button"
+                      onClick={() => openSheet(index)}
+                      aria-haspopup="dialog"
+                      className={`w-full rounded-[18px] p-3 text-left hover:brightness-[0.97] ${tint}`}
+                    >
+                      {content}
+                      <span className="sr-only">, show nutrition</span>
+                    </button>
+                  ) : (
+                    <div className={`w-full rounded-[18px] p-3 ${tint}`}>{content}</div>
                   )}
                 </li>
               );
@@ -323,6 +363,29 @@ export default function RecipeDetail({
           )}
         </div>
       </details>
+
+      <NutritionPanel
+        signedIn={signedIn}
+        status={nutrition.status}
+        items={nutrition.items}
+        ingredients={nutritionInputs}
+        baseServings={base}
+        count={count}
+        onLoad={() => void nutrition.load()}
+      />
+
+      {signedIn && (
+        <IngredientNutritionSheet
+          open={sheetIndex !== null}
+          onClose={() => setSheetIndex(null)}
+          ingredient={sheetIndex !== null ? nutritionInputs[sheetIndex] ?? null : null}
+          amountLabel={sheetIndex !== null ? describeIngredient(recipe.ingredients[sheetIndex], factor).amount || null : null}
+          factor={factor}
+          item={sheetIndex !== null ? nutrition.items[sheetIndex] ?? null : null}
+          status={nutrition.status}
+          onChoose={(food) => sheetIndex !== null && nutrition.choose(sheetIndex, food)}
+        />
+      )}
 
       {recipe.tips?.length ? (
         <section aria-labelledby="tips-heading" className="rounded-[18px] bg-sage-soft p-4">

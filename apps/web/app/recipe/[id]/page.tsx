@@ -43,6 +43,7 @@ export default async function RecipeDetailPage({
       backHref="/"
       backLabel="Back to Explore"
       sharePath={`/recipe/${generated.id}`}
+      signedIn={Boolean(userId)}
       attribution={
         <OriginalVideoAttribution
           platform={source.sourcePlatform ?? source.platform}
