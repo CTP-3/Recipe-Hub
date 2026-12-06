@@ -97,3 +97,21 @@ export function parseIngredientAmount(
   const size = parsed.size ?? (unitField && !fieldUnit ? singular(unitField.trim()) : null);
   return { ...parsed, size };
 }
+
+// Storage form (same rules as split_quantity_unit in quantity.py): a numeric
+// quantity and a separate unit when the text can be read ("2 tbsp" -> 2,
+// "tbsp"; "2 large" -> 2, "large"; 3 + "cloves" -> 3, "cloves"). Anything
+// unreadable ("to taste") comes back unchanged.
+export function splitQuantityUnit(
+  quantity: string | number | null | undefined,
+  unit: string | null | undefined,
+): { quantity: string | number | null; unit: string | null } {
+  const parsed = parseQuantity(quantity);
+  if (!parsed) return { quantity: quantity ?? null, unit: unit ?? null };
+  const amount = Number.isInteger(parsed.amount) ? parsed.amount : Math.round(parsed.amount * 10_000) / 10_000;
+  if (parsed.unit !== "count") return { quantity: amount, unit: parsed.unit };
+  const fieldUnit = normalizeQuantityUnit(unit);
+  if (fieldUnit && fieldUnit !== "count") return { quantity: amount, unit: fieldUnit };
+  if (parsed.size) return { quantity: amount, unit: parsed.size };
+  return { quantity: amount, unit: fieldUnit === "count" ? null : (unit ?? null) };
+}

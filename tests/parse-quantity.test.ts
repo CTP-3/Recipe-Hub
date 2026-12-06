@@ -1,7 +1,7 @@
 // The shared quantity parser (same cases as the Python mirror).
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { parseIngredientAmount, parseQuantity } from "../apps/web/lib/parse-quantity";
+import { parseIngredientAmount, parseQuantity, splitQuantityUnit } from "../apps/web/lib/parse-quantity";
 
 const cases = JSON.parse(readFileSync(new URL("./fixtures/quantity-cases.json", import.meta.url), "utf8")) as Array<{
   text: string;
@@ -39,5 +39,19 @@ describe("parseIngredientAmount", () => {
   });
   it("prefers the unit written in the text", () => {
     expect(parseIngredientAmount("800g", "g")).toEqual({ amount: 800, unit: "g", size: null });
+  });
+});
+
+describe("splitQuantityUnit (same cases as the Python storage test)", () => {
+  it("stores a number and a separate unit", () => {
+    expect(splitQuantityUnit("2 tbsp", null)).toEqual({ quantity: 2, unit: "tbsp" });
+    expect(splitQuantityUnit("1/2 tsp", null)).toEqual({ quantity: 0.5, unit: "tsp" });
+    expect(splitQuantityUnit("800g", "g")).toEqual({ quantity: 800, unit: "g" });
+    expect(splitQuantityUnit("2", "count")).toEqual({ quantity: 2, unit: null });
+    expect(splitQuantityUnit("2 large", null)).toEqual({ quantity: 2, unit: "large" });
+    expect(splitQuantityUnit(3, "cloves")).toEqual({ quantity: 3, unit: "cloves" });
+    expect(splitQuantityUnit("1", "Cup")).toEqual({ quantity: 1, unit: "cup" });
+    expect(splitQuantityUnit("to taste", null)).toEqual({ quantity: "to taste", unit: null });
+    expect(splitQuantityUnit(null, null)).toEqual({ quantity: null, unit: null });
   });
 });
