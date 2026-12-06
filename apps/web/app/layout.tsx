@@ -1,5 +1,6 @@
 // Root layout wrapped around every page: fonts, theme, PWA metadata, and the
-// app shell with the fixed bottom navigation. The shell is fluid: full width
+// app shell with the fixed bottom navigation, over the patterned background
+// (.decor-bg in globals.css). The shell is fluid: full width
 // on phones, capped at 45rem (720px) and centered on tablets and desktops so
 // rows never stretch across a wide screen. Content starts 56px from
 // the top and leaves room at the bottom for the nav (or the recipe save bar).
@@ -47,14 +48,14 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${fraunces.variable} ${nunito.variable}`}>
-      <body className="min-h-dvh bg-cream font-sans text-ink antialiased">
+      <body className="decor-bg min-h-dvh font-sans text-ink antialiased">
         <a
           href="#main"
           className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-full focus:bg-brand focus:px-4 focus:py-2 focus:text-white"
         >
           Skip to content
         </a>
-        <div className="relative mx-auto min-h-dvh max-w-[45rem] bg-cream">
+        <div className="relative mx-auto min-h-dvh max-w-[45rem]">
           <main
             id="main"
             className="pb-[calc(7.5rem+env(safe-area-inset-bottom))] pt-[calc(56px+env(safe-area-inset-top))]"

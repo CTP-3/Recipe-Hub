@@ -61,6 +61,16 @@ export const shoppingAddSchema = z.object({
 });
 export type ShoppingAddInput = z.infer<typeof shoppingAddSchema>;
 
+// One item typed into "Add an item" (already split into amount/unit/name).
+export const shoppingManualSchema = z
+  .object({ name: text(SHOPPING_LIMITS.name), quantity: shoppingQuantitySchema, unit: unitSchema })
+  .strict();
+export type ShoppingManualInput = z.infer<typeof shoppingManualSchema>;
+
+// Sources added by hand use this recipe-key prefix; they count toward the
+// amount but are not shown as a recipe.
+export const MANUAL_SOURCE_PREFIX = "manual:";
+
 export const shoppingPatchSchema = z
   .object({ checked: z.boolean().optional(), quantity: shoppingQuantitySchema.optional() })
   .strict()
@@ -169,7 +179,7 @@ const itemSelect = {
   unit: true,
   checked: true,
   createdAt: true,
-  sources: { select: { recipeTitle: true }, orderBy: { createdAt: "asc" } },
+  sources: { select: { recipeKey: true, recipeTitle: true }, orderBy: { createdAt: "asc" } },
 } as const;
 
 type ItemRow = {
@@ -179,10 +189,11 @@ type ItemRow = {
   unit: string | null;
   checked: boolean;
   createdAt: Date;
-  sources: Array<{ recipeTitle: string }>;
+  sources: Array<{ recipeKey: string; recipeTitle: string }>;
 };
 
-// The item as the client sees it: recipes are the distinct contributing titles.
+// The item as the client sees it: recipes are the distinct contributing
+// recipe titles (items added by hand contribute none).
 function present(item: ItemRow) {
   return {
     id: item.id,
@@ -191,7 +202,13 @@ function present(item: ItemRow) {
     unit: item.unit,
     checked: item.checked,
     createdAt: item.createdAt.toISOString(),
-    recipes: [...new Set(item.sources.map((source) => source.recipeTitle))],
+    recipes: [
+      ...new Set(
+        item.sources
+          .filter((source) => !source.recipeKey.startsWith(MANUAL_SOURCE_PREFIX))
+          .map((source) => source.recipeTitle),
+      ),
+    ],
   };
 }
 export type ShoppingItemView = ReturnType<typeof present>;
@@ -257,6 +274,44 @@ export async function addRecipeToShoppingList(userId: string, input: ShoppingAdd
     }
     return { count: rows.length, updated: previous.length > 0 };
   });
+}
+
+// Adds one item typed by the user. It merges into an existing row with the
+// same name and unit (adding its amount and unchecking it) or starts a new
+// row. Stored as its own source so later recipe re-adds keep it counted.
+export async function addManualShoppingItem(userId: string, input: ShoppingManualInput) {
+  const [row] = mergeShoppingInputs([input]);
+  if (!row) return null;
+  const item = await prisma.$transaction(async (tx) => {
+    const { id } = await tx.shoppingItem.upsert({
+      where: { userId_normalizedName_unitKey: { userId, normalizedName: row.normalizedName, unitKey: row.unitKey } },
+      create: {
+        userId,
+        name: row.name,
+        normalizedName: row.normalizedName,
+        unit: row.unit,
+        unitKey: row.unitKey,
+        quantity: row.quantity,
+      },
+      update: { checked: false },
+      select: { id: true },
+    });
+    await tx.shoppingItemSource.create({
+      data: {
+        itemId: id,
+        recipeKey: `${MANUAL_SOURCE_PREFIX}${crypto.randomUUID()}`,
+        recipeTitle: "Added by you",
+        quantity: row.quantity,
+      },
+    });
+    const sources = await tx.shoppingItemSource.findMany({ where: { itemId: id }, select: { quantity: true } });
+    return tx.shoppingItem.update({
+      where: { id },
+      data: { quantity: sumQuantities(sources.map((source) => source.quantity)) },
+      select: itemSelect,
+    });
+  });
+  return present(item);
 }
 
 // Checks/unchecks or sets the quantity of one of the user's items; null if

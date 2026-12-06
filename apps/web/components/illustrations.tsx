@@ -1,9 +1,8 @@
 // Original illustrations for Recipe Hub. All are decorative (aria-hidden).
-// The dish art and ingredient icons are the design's SVGs, used verbatim.
+// The dish art is the design's SVGs, used verbatim.
 
 type ArtProps = { className?: string };
 
-// A cooking pot with steam, for empty states.
 // Empty shopping list: a line-drawn basket on a pale sage circle.
 export function BasketIllustration({ className = "h-32 w-32" }: { className?: string }) {
   return (
@@ -17,6 +16,7 @@ export function BasketIllustration({ className = "h-32 w-32" }: { className?: st
   );
 }
 
+// A cooking pot with steam, for empty states.
 export function PotIllustration({ className = "h-32 w-32" }: { className?: string }) {
   return (
     <svg viewBox="0 0 160 160" className={className} aria-hidden="true" fill="none">
@@ -66,40 +66,7 @@ export function ChefHatBanner({ className = "h-[84px] w-[92px]" }: ArtProps) {
   );
 }
 
-// Ingredient icons (viewBox 64x64).
-export function IconPepper({ className = "h-11 w-11" }: ArtProps) {
-  return (
-    <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
-      <path d="M16 22C8 26 8 46 16 52C21 56 29 56 33 52C41 46 41 26 33 22C29 20 21 20 16 22Z" fill="#7FA866" stroke="#17372A" strokeWidth="2.5" strokeLinejoin="round"/><path d="M24 20C24 14 26 11 30 9" fill="none" stroke="#17372A" strokeWidth="2.5" strokeLinecap="round"/><path d="M18 30C17 36 18 42 20 46" fill="none" stroke="#B9D4A4" strokeWidth="2.5" strokeLinecap="round"/>
-    </svg>
-  );
-}
-
-export function IconOliveOil({ className = "h-11 w-11" }: ArtProps) {
-  return (
-    <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
-      <rect x="27" y="6" width="10" height="8" rx="2" fill="#17372A"/><path d="M28 14H36V22C42 26 44 30 44 36V54Q44 58 40 58H24Q20 58 20 54V36C20 30 22 26 28 22Z" fill="#B9C98F" stroke="#17372A" strokeWidth="2.5" strokeLinejoin="round"/><rect x="24" y="36" width="16" height="12" rx="2" fill="#FBF4DE" stroke="#17372A" strokeWidth="1.8"/>
-    </svg>
-  );
-}
-
-export function IconGarlic({ className = "h-11 w-11" }: ArtProps) {
-  return (
-    <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
-      <path d="M32 12C26 20 14 26 14 40C14 52 22 58 32 58C42 58 50 52 50 40C50 26 38 20 32 12Z" fill="#FBF4DE" stroke="#17372A" strokeWidth="2.5" strokeLinejoin="round"/><path d="M32 16C27 30 27 46 32 58M32 16C37 30 37 46 32 58" fill="none" stroke="#17372A" strokeWidth="2" strokeLinecap="round"/><path d="M32 12V6" fill="none" stroke="#17372A" strokeWidth="2.5" strokeLinecap="round"/>
-    </svg>
-  );
-}
-
-export function IconRice({ className = "h-11 w-11" }: ArtProps) {
-  return (
-    <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
-      <path d="M8 34C8 50 20 58 32 58C44 58 56 50 56 34Z" fill="#F7F3E8" stroke="#17372A" strokeWidth="2.5" strokeLinejoin="round"/><path d="M12 34C12 22 22 16 32 16C42 16 52 22 52 34Z" fill="#FBF4DE" stroke="#17372A" strokeWidth="2.5" strokeLinejoin="round"/><path d="M24 26C22 22 24 18 28 17M38 25C37 21 40 18 44 18" fill="none" stroke="#9CAF88" strokeWidth="2.5" strokeLinecap="round"/>
-    </svg>
-  );
-}
-
-// Dish art cycled for recipes and boards that have no photo, with the tile
+// Dish art cycled for recipes that have no photo, with the tile
 // colour each one sits on in the design.
 export const DISH_ART = [
   { Art: StewBowl, tint: "bg-sage-soft" },
@@ -107,14 +74,15 @@ export const DISH_ART = [
   { Art: RiceBowl, tint: "bg-tint-sky" },
 ] as const;
 
-// Picks an ingredient icon by name (pepper, oil, garlic/onion, rice/grain);
-// other ingredients cycle through the four by position.
-const INGREDIENT_ICONS = [IconPepper, IconOliveOil, IconGarlic, IconRice];
-export function ingredientIcon(name: string, index: number) {
-  const text = name.toLowerCase();
-  if (/pepper|chil|capsicum|paprika|jalape/.test(text)) return IconPepper;
-  if (/\boil\b|vinegar|sauce|syrup|honey|wine|stock|broth|milk|cream/.test(text)) return IconOliveOil;
-  if (/garlic|onion|shallot|leek|ginger/.test(text)) return IconGarlic;
-  if (/rice|grain|quinoa|oat|pasta|noodle|flour|couscous|bean/.test(text)) return IconRice;
-  return INGREDIENT_ICONS[index % INGREDIENT_ICONS.length];
+// "Not a recipe": a video camera with a question mark on a blush circle.
+export function VideoQuestionIllustration({ className = "h-36 w-36" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 160 160" className={className} aria-hidden="true" fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="80" cy="80" r="72" fill="#F3D6CE" />
+      <rect x="36" y="52" width="58" height="56" rx="10" fill="#FFFDF6" stroke="#17372A" strokeWidth="5" />
+      <path d="m94 72 26-15v46L94 88" fill="#FFFDF6" stroke="#17372A" strokeWidth="5" />
+      <path d="M56 72a9 9 0 1 1 13 8c-3 2-4 4-4 7" stroke="#17372A" strokeWidth="5" />
+      <circle cx="65" cy="97" r="3" fill="#17372A" />
+    </svg>
+  );
 }

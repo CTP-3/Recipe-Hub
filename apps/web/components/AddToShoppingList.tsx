@@ -1,12 +1,13 @@
 "use client";
 
-// "Add to shopping list" on the recipe page: sends every ingredient, scaled
-// by the servings stepper's current factor, to POST /api/shopping. Adding the
-// same recipe again updates its amounts instead of duplicating rows. Signed
-// out, it links to sign-in. See docs/specs/recipes/shopping-list.md.
+// "Add to list" in the recipe page's bottom bar: sends every ingredient,
+// scaled by the servings stepper's current factor, to POST /api/shopping.
+// Adding the same recipe again updates its amounts instead of duplicating
+// rows. A small confirmation ("Added 8 items · View list") appears above the
+// bar. Signed out, it links to log in. See docs/specs/recipes/shopping-list.md.
 import Link from "next/link";
 import { useState } from "react";
-import { BasketIcon } from "./icons";
+import { CartIcon } from "./icons";
 import { toShoppingInputs } from "../lib/shopping";
 
 type Ingredient =
@@ -14,7 +15,7 @@ type Ingredient =
   | { name?: string; item?: string; quantity?: string | number | null; unit?: string | null };
 
 const BUTTON =
-  "inline-flex min-h-11 items-center gap-2 rounded-full bg-brand px-5 text-sm font-bold text-white hover:bg-brand-dark disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand";
+  "inline-flex h-[52px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-full border-[1.5px] border-brand bg-paper px-4 text-base font-bold text-brand hover:bg-sage-soft disabled:opacity-60";
 
 export default function AddToShoppingList({
   recipeKey,
@@ -35,12 +36,11 @@ export default function AddToShoppingList({
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const items = toShoppingInputs(ingredients, factor);
 
-  if (!items.length) return null;
   if (!signedIn) {
     return (
-      <Link href="/account" className={BUTTON}>
-        <BasketIcon width={18} height={18} />
-        Sign in to add to shopping list
+      <Link href="/account" className={BUTTON} aria-label="Log in to add to your shopping list">
+        <CartIcon width={20} height={20} />
+        Add to list
       </Link>
     );
   }
@@ -61,33 +61,34 @@ export default function AddToShoppingList({
       const { count, updated } = body as { count: number; updated?: boolean };
       setMessage({ text: `${updated ? "Updated" : "Added"} ${count} item${count === 1 ? "" : "s"}`, ok: true });
     } catch {
-      setMessage({ text: "Couldn't add to your shopping list. Try again.", ok: false });
+      setMessage({ text: "Couldn't add to your list. Try again.", ok: false });
     } finally {
       setSaving(false);
     }
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <button type="button" onClick={() => void add()} disabled={saving} className={BUTTON}>
-        <BasketIcon width={18} height={18} />
-        {saving ? "Adding…" : "Add to shopping list"}
+    <div className="relative">
+      <button type="button" onClick={() => void add()} disabled={saving || !items.length} className={BUTTON}>
+        <CartIcon width={20} height={20} />
+        {saving ? "Adding…" : "Add to list"}
       </button>
-      <p role="status" aria-live="polite" className="text-sm">
+      <div role="status" aria-live="polite" className="absolute bottom-full left-0 mb-3 w-max max-w-[calc(100vw-2.5rem)]">
         {message && (
-          <span className={message.ok ? "font-bold text-ink" : "text-terracotta-dark"}>
+          <p
+            className={`flex items-center gap-2 rounded-full px-4 py-1 text-sm font-bold shadow-card ${
+              message.ok ? "bg-ink text-paper" : "bg-terracotta-soft text-terracotta-dark"
+            }`}
+          >
             {message.text}
             {message.ok && (
-              <>
-                {" · "}
-                <Link href="/cookbook/shopping" className="inline-flex min-h-11 items-center text-brand underline underline-offset-2">
-                  View list
-                </Link>
-              </>
+              <Link href="/shop" className="inline-flex min-h-11 items-center text-sage-soft underline underline-offset-2">
+                View list
+              </Link>
             )}
-          </span>
+          </p>
         )}
-      </p>
+      </div>
     </div>
   );
 }

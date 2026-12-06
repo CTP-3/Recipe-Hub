@@ -1,117 +1,123 @@
 ---
 type: feature
 ---
-# The Cookbook holds saved recipes, boards and the user's transcriptions
+# The Cookbook holds saved recipes and cookbooks; recipe pages show ingredients plainly
 
 ## Why
-People need one place for everything they keep: recipes they saved, the
-folders they sorted them into, and the recipes they made from videos.
+People need one place for everything they keep: the recipes they saved
+(including ones they made from videos) and the cookbooks they sorted them
+into. A recipe page has to be quick to read in the kitchen.
 
 ## Where it lives
-- `apps/web/app/cookbook/page.tsx` — signed-out prompt and starting tab.
-- `apps/web/components/cookbook/Cookbook.tsx` — the segmented Saved / Boards
-  / Transcribed / Shopping screen (Shopping: see
-  [shopping-list](shopping-list.md)).
-- `apps/web/app/my-recipes/saved/[id]/page.tsx` — saved recipe detail.
+- `apps/web/app/cookbook/page.tsx`, `apps/web/app/cookbook/cookbooks/page.tsx`
+  — the two segments, old `?tab=` links, signed-out prompt.
+- `apps/web/components/cookbook/Cookbook.tsx` — the Recipes / Cookbooks
+  screen (cookbooks: see [cookbooks.md](cookbooks.md)).
 - `apps/web/app/recipe/[id]/page.tsx` — generated recipe detail
-  (`/recipes/:id` redirects here).
-- `apps/web/components/RecipeDetail.tsx` — the recipe screen layout.
-- `apps/web/components/RecipeDetail.tsx` — the shared detail layout.
-- `apps/web/components/SaveGeneratedRecipeButton.tsx` — Save to cookbook.
-- `apps/web/app/api/recipes/saved/`, `apps/web/app/api/recipes/created/` —
-  account-scoped list, save, detail and delete endpoints.
+  (`/recipes/:id` redirects here); `apps/web/app/my-recipes/saved/[id]/page.tsx`
+  — saved recipe detail for bookmarks without a generated recipe.
+- `apps/web/components/RecipeDetail.tsx` — the shared recipe page layout.
+- `apps/web/components/RecipeNutrition.tsx` — the Nutrition card (see
+  [nutrition-lookup.md](nutrition-lookup.md)).
+- `apps/web/components/SaveGeneratedRecipeButton.tsx`,
+  `apps/web/components/cookbook/CookbookChooser.tsx` — Save to cookbook.
+- `apps/web/components/AddToShoppingList.tsx` — Add to list (see
+  [shopping-list.md](shopping-list.md)).
+- `apps/web/app/api/recipes/saved/` — owner-scoped list, save, move, detail
+  and delete endpoints.
 - `packages/domain/src/saved-recipes.ts` — validation and owner-scoped queries.
-- `apps/web/lib/scale-quantity.ts` — servings scaling.
+- `apps/web/lib/scale-quantity.ts`, `apps/web/lib/shopping.ts` — servings
+  scaling and amount formatting.
 
 ## Behavior
-- `/cookbook` is headed "Cookbook" (Fraunces 34px) with "Everything you
-  saved or transcribed", then a segmented control (track `#E8E3D0`) with
-  Saved, Boards, Transcribed and Shopping. Boards is the default;
-  `?tab=saved` or `?tab=transcriptions` opens that tab and
-  `/cookbook/shopping` opens Shopping; switching tabs updates the URL
-  without adding history entries.
-- Signed-out visitors see a friendly prompt with a Sign in link to
-  `/account` instead of the tabs.
-- Cookbook lists use identically sized compact rows: a small cover on the
-  left, a one-line title, and "45 min · from TikTok" (each part only when
-  known). The saved and created list APIs return `totalMinutes` for this.
-- Saved lists the account's bookmarks as rows that open
-  `/my-recipes/saved/:id`. Each row has a filled bookmark button that removes
-  the bookmark (not the recipe) and a board picker under it (see
-  [boards.md](boards.md)). With nothing saved, an empty state links to
-  Explore.
-- Transcribed lists the recipes the account generated (from
-  `GET /api/recipes/created`), opening `/recipes/:id`. Link recipes can be
-  published to or removed from Explore; uploads say they stay private. With
-  none, an empty state links to Create.
-- Save to cookbook is idempotent per user and recipe. Signed-out users who
-  save are sent through Google sign-in and return to `/create?resumeSave=1`
-  with the recipe restored.
-- Recipe pages (`/recipe/:id`) have no bottom navigation. They show: a 44px
-  round back button and, on `/recipe/:id`, a 44px Share button (the system
-  share sheet, or copying the link where that is unavailable); the title in
-  Fraunces 40px (stepping down only when one word would not fit the column)
-  with the time (prep + cook minutes, or the stated prep/cook text) and
-  servings when known, beside a 164px circle holding the cover photo or
-  dish art; a credit card with a play circle, "Transcribed from TikTok", the
-  creator's handle (linking to their profile) and an outlined **Original**
-  pill opening the video in a new tab (the video is never re-hosted);
-  "Ingredients" with the servings stepper; a 2x2-style grid of pastel
-  ingredient cards (blush, mint, sand, sky), each with an ingredient icon
-  chosen by name, the name, and an amount pill; a collapsed **Steps · N
-  steps** row that expands to the oven temperature (when known) and the
-  numbered steps (an **Add to shopping list** button sits under the
-  Ingredients heading, see [shopping-list](shopping-list.md)); a collapsed **Nutrition** row (USDA estimate per serving,
-  see [nutrition-lookup](nutrition-lookup.md)); then tips, publish/regenerate controls, and a note naming
-  who added the recipe plus the AI disclaimer. **Save to cookbook** (52px
-  emerald pill with a bookmark icon) sits in a bar fixed to the bottom. The
-  recipe description, the transcript and on-screen text (OCR) are kept with
-  the recipe but not shown.
-- A servings stepper (34px − / + buttons with 44px tap areas, 1–48) scales the leading amount of
-  every ingredient: whole numbers, decimals, fractions, mixed numbers,
-  unicode fractions and ranges. Amounts that do not start with a number ("a
-  pinch") are left alone. When the recipe states no servings, the stepper
-  counts batches (1×, 2×, …) instead.
-- Ingredient cards show the name and amount; only model-estimated amounts
-  carry an "est." marker, and missing amounts say "amount not given" — the
-  frontend never invents quantities. Signed in, tapping a card opens that
-  ingredient's nutrition sheet; signed out, cards are not interactive.
-- Saved reads, details, moves and deletes are scoped to the session user;
-  foreign and unknown recipes return 404.
+- `/cookbook` is headed "Cookbook" with "Your saved recipes and cookbooks",
+  then a two-segment control (track `#E8E3D0`): **Recipes** (default,
+  `/cookbook`) and **Cookbooks** (`/cookbook/cookbooks`). Switching updates
+  the URL without adding history entries. Old links: `?tab=boards` opens
+  Cookbooks, `?tab=shopping` goes to `/shop`, any other old tab opens Recipes.
+- Signed-out visitors see a prompt with a Log in link to `/account`.
+- Recipes shows "N saved recipes" and every bookmark (recipes saved from
+  Explore and ones the user made and saved) as a row: a 56px tile with the
+  cover or dish art, the name in Fraunces, the time ("45 min", only when
+  known) and a filled emerald bookmark. A row opens `/recipe/:id` (or
+  `/my-recipes/saved/:id` for a bookmark without a generated recipe). The
+  bookmark button removes the bookmark (not the recipe) at once, putting it
+  back if the request fails. With nothing saved, an empty state says how to
+  save.
+- Recipe pages have no bottom navigation. Top to bottom: round back and
+  Share buttons (system share sheet, or copying the link); the title in
+  Fraunces 44px (stepping down only when one word would not fit) with the
+  time and servings, beside a round cover or dish art; the credit card (play
+  circle, "Transcribed from TikTok", the creator's handle linking to their
+  profile, an outlined **Original** button opening the video in a new tab —
+  the video is never re-hosted); "Ingredients" with the servings stepper;
+  one card of ingredient rows; the Nutrition card when an estimate exists;
+  a collapsed **Steps · N steps** row that expands to the oven temperature
+  (when known) and the numbered steps; tips; for the owner of a link recipe,
+  **Publish to Explore** / **Unpublish from Explore** and **Regenerate from
+  video**; and a note naming who added the recipe plus the AI disclaimer.
+- Ingredient rows are not interactive and have no icons: the name on the
+  left in Fraunces, the amount on the right (e.g. "2 tbsp"), scaled with the
+  stepper. An amount the recipe does not give reads "Not specified" in
+  italic secondary text; the app never invents quantities. A model-estimated
+  amount is prefixed "about". A unit already inside the amount ("350ml" with
+  unit "ml") is not repeated.
+- The servings stepper (40px − / + buttons, 1–48, shown as "4 servings")
+  scales the leading amount of every ingredient: whole numbers, decimals,
+  fractions, mixed numbers, unicode fractions and ranges. Text amounts ("a
+  pinch") are left alone. With no stated servings it counts batches (1×,
+  2×, …). Signed-in users with a **Default servings** setting (see
+  [settings.md](../account/settings.md)) start at that number when the
+  recipe states its servings.
+- A bar fixed to the bottom holds an outlined **Add to list** button (cart
+  icon) and a solid emerald **Save to cookbook** button (bookmark icon).
+- **Save to cookbook** bookmarks the recipe (it appears under Recipes) and
+  opens the cookbook chooser: "Just Recipes", each of the user's cookbooks
+  (the current one marked), **New cookbook** (creates one and files the
+  recipe in it) and **Remove from saved recipes**. Once saved the button
+  reads "Saved" and reopens the chooser. Saving is idempotent per user and
+  recipe. Signed-out users go through Google sign-in and return to
+  `/create?resumeSave=1` with the recipe restored. A non-recipe is refused by
+  the server with `NOT_A_RECIPE` (see [video-recipes.md](video-recipes.md)).
+- Saved reads, moves and deletes are scoped to the session user; foreign and
+  unknown recipes return 404.
 
 ## Examples
 
 | State / input | Behavior |
 |---|---|
-| Signed out, open `/cookbook` | Sign-in prompt; no data requests. |
-| `/cookbook` | Opens on Boards. |
-| `/cookbook?tab=transcriptions` | Opens on Transcribed. |
+| Signed out, open `/cookbook` | Log-in prompt; no data requests. |
+| `/cookbook` | Opens on Recipes with "5 saved recipes". |
+| `/cookbook?tab=boards` | Redirects to `/cookbook/cookbooks`. |
 | Recipe with 6 instructions | The Steps row reads "6 steps"; tapping it shows them. |
 | Recipe says 4 servings, tap + twice | "6 servings"; `1 1/2 cups` becomes `2 1/4 cups`. |
 | Recipe has no servings, tap + | "2× batch"; amounts double. |
-| Ingredient `a pinch` at 2× | Still `a pinch`. |
-| Remove a saved recipe | It leaves Saved; the generated recipe still exists. |
+| Ingredient "Salt" with no amount | Row reads Salt · *Not specified*. |
+| Tap an ingredient row | Nothing happens (rows are not buttons). |
+| Tap Save to cookbook | Saved; the chooser opens; pick "Soups" → it is filed there. |
+| Remove a saved recipe | It leaves Recipes; the generated recipe still exists. |
 | Another user's `/my-recipes/saved/:id` | 404. |
 
 ## Verify
 - `pnpm test` (includes `tests/scale-quantity.test.ts`,
-  `tests/saved-recipe-route.test.ts`, `tests/boards.test.ts`),
+  `tests/saved-recipe-route.test.ts`, `tests/cookbooks.test.ts`),
   `pnpm typecheck`, `pnpm build`.
-- Signed in: save a recipe from Explore, see it in Saved, open it, use the
-  stepper, remove it. Publish and unpublish a recipe in Transcribed and
-  confirm it appears on and leaves Explore.
-- Signed out: `/cookbook` shows the prompt; Save on a recipe goes through
-  sign-in and returns with the recipe ready to save.
+- Signed in: save a recipe, pick a cookbook in the chooser, see it under
+  Recipes and in that cookbook, use the stepper, remove it.
+- At 390, 820, 1180 and 1440px: ingredient rows wrap long names, the bottom
+  bar never covers the last content, no horizontal scrolling.
 
 ## Constraints & decisions
 - Generated recipe data is stored as a validated JSON payload in a
   user-owned SavedRecipe record so estimates, wording and notes do not have
   to fit the legacy normalized ingredient model.
-- Bookmarks are separate from ownership, so Saved and Transcribed are
-  separate lists.
+- The separate "Transcribed" list is gone: the recipes a user makes appear
+  under Recipes once saved, and publishing lives on the recipe page
+  (`apps/web/components/PublishToggle.tsx`) and the Create result.
 - Scaling is display-only; stored recipes are never changed.
 
 ## Out of scope
-- Boards: [boards.md](boards.md). Creating recipes:
+- Cookbooks, the new-cookbook sheet and the book view:
+  [cookbooks.md](cookbooks.md). Creating recipes:
   [share-link-create.md](share-link-create.md).
-- Editing saved recipe content is not part of this behavior.
+- Editing saved recipe content does not exist.

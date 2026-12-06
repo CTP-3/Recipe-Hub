@@ -4,11 +4,15 @@
 // jobs keep their queue lease and database heartbeat alive; on Ctrl+C the
 // current job goes back to the queue.
 
+import { writeFile } from "node:fs/promises";
 import {
   completeFromGuestExtraction,
   completeVideoSource,
   failStaleVideoSources,
   failVideoSource,
+  isRealRecipe,
+  markVideoSourceNotARecipe,
+  recipeCounts,
   getVideoSourceForWorker,
   INTERRUPTED_MESSAGE,
   markVideoSourceProcessing,
@@ -64,8 +68,9 @@ async function claim(sourceId: string, deliveries: number): Promise<boolean> {
 
 // Runs one extraction job end to end: claim it, reuse an earlier guest result
 // if one exists, otherwise call the extraction service, upload the cover
-// image, and save the recipe. Any error marks the job failed with a readable
-// message.
+// image, and save the recipe. A video without a usable recipe ends as
+// "not a recipe" with nothing stored. Any error marks the job failed with a
+// readable message. The uploaded video is deleted whatever the outcome.
 async function processRecipeExtraction(
   message: JobMessage,
   deliveries: number,
@@ -76,11 +81,14 @@ async function processRecipeExtraction(
   const sourceId = message.sourceId;
   if (!(await claim(sourceId, deliveries))) return;
   activeSourceId = sourceId;
+  // The uploaded video, deleted once the job ends however it ends.
+  let uploadKey: string | null = null;
 
   try {
     if (deliveries > MAX_DELIVERIES) throw new Error(INTERRUPTED_MESSAGE);
     const source = await getVideoSourceForWorker(sourceId);
     if (!source) throw new Error("Recipe extraction source no longer exists.");
+    uploadKey = source.uploadBlobKey;
 
     if (await completeFromGuestExtraction(sourceId)) {
       log.info({ sourceId }, "recipe reused from an earlier extraction");
@@ -118,6 +126,22 @@ async function processRecipeExtraction(
 
     if (!isRecord(response) || !isRecord(response.recipe)) {
       throw new Error("Extraction service returned an invalid recipe.");
+    }
+
+    // The user cancelled while the video was being processed.
+    const latest = await getVideoSourceForWorker(sourceId);
+    if (latest?.status !== "PROCESSING") {
+      log.info({ sourceId }, "recipe extraction result dropped; job was cancelled");
+      return;
+    }
+
+    // A video with too few ingredients or steps is not stored as a recipe.
+    if (!isRealRecipe(response.recipe)) {
+      const counts = recipeCounts(response.recipe);
+      const transcript = typeof response.transcript === "string" && response.transcript.trim().length > 0;
+      const result = await markVideoSourceNotARecipe(sourceId, { ...counts, transcript });
+      log.info({ sourceId, result }, "video was not a recipe");
+      return;
     }
 
     let coverImageKey: string | null = null;
@@ -160,14 +184,6 @@ async function processRecipeExtraction(
       coverImageKey,
     });
 
-    if (source.uploadBlobKey) {
-      await deleteAttachment(source.uploadBlobKey).catch((error: unknown) => {
-        log.warn(
-          { sourceId, error: error instanceof Error ? error.message : "unknown" },
-          "processed source video cleanup failed",
-        );
-      });
-    }
     log.info({ sourceId }, "recipe extraction completed");
   } catch (error) {
     if (stopping) return;
@@ -181,6 +197,15 @@ async function processRecipeExtraction(
     );
   } finally {
     activeSourceId = null;
+    // On shutdown the job is handed back and will need its video again.
+    if (uploadKey && !stopping) {
+      await deleteAttachment(uploadKey).catch((error: unknown) => {
+        log.warn(
+          { sourceId, error: error instanceof Error ? error.message : "unknown" },
+          "source video cleanup failed",
+        );
+      });
+    }
   }
 }
 
@@ -296,9 +321,21 @@ async function stop(): Promise<void> {
 // Main loop: create the queue if needed, take one message at a time, and
 // sweep stale jobs when the queue is empty. Connection errors are logged and
 // retried after a short pause.
+// When WORKER_HEARTBEAT_FILE is set (containers), the current time is written
+// there every 30 s; the container healthcheck fails if it goes stale, which
+// means the event loop is stuck.
+function startHeartbeat() {
+  const file = process.env.WORKER_HEARTBEAT_FILE;
+  if (!file) return;
+  const beat = () => void writeFile(file, String(Date.now())).catch(() => {});
+  beat();
+  setInterval(beat, 30_000).unref();
+}
+
 async function main() {
   process.on("SIGINT", () => void stop());
   process.on("SIGTERM", () => void stop());
+  startHeartbeat();
 
   const queue = queueClient();
   let ready = false;

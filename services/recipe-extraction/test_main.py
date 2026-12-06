@@ -142,7 +142,7 @@ class RecipeExtractionTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp_dir, patch(
             "main.requests.get", return_value=response
-        ):
+        ), patch("main.assert_public_host"):
             path = Path(temp_dir) / "recipe.mp4"
             main.download_video(
                 "https://edge-api-v3.smvd.xyz/rproxy/video",
@@ -161,7 +161,7 @@ class RecipeExtractionTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp_dir, patch.object(
             main, "MAX_LINK_VIDEO_SIZE", 7
-        ), patch("main.requests.get", return_value=response):
+        ), patch("main.requests.get", return_value=response), patch("main.assert_public_host"):
             with self.assertRaises(HTTPException) as raised:
                 main.download_video(
                     "https://edge-api-v3.smvd.xyz/rproxy/video",
@@ -188,7 +188,7 @@ class RecipeExtractionTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp_dir, patch.object(
             main, "MAX_LINK_VIDEO_SIZE", 7
-        ), patch("main.requests.get", return_value=response):
+        ), patch("main.requests.get", return_value=response), patch("main.assert_public_host"):
             with self.assertRaises(HTTPException) as raised:
                 main.download_video(
                     "https://edge-api-v3.smvd.xyz/rproxy/video",

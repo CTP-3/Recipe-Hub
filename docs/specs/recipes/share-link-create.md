@@ -10,12 +10,18 @@ having to keep the tab open while transcription runs.
 
 ## Where it lives
 - `apps/web/app/create/page.tsx` — reads share params and finds the link.
-- `apps/web/components/RecipeCreator.tsx` — choose, progress and result
-  stages; clipboard detection; job resume.
+- `apps/web/components/RecipeCreator.tsx` — the choose stage, clipboard
+  detection, the "still being made" link and `resumeSave` restore.
+- `apps/web/app/create/processing/[jobId]/page.tsx`,
+  `apps/web/components/create/JobProcessing.tsx` — the processing screen.
+- `apps/web/components/create/GeneratedRecipeResult.tsx`,
+  `apps/web/components/create/NotARecipe.tsx` — the result screens.
+- `apps/web/lib/create-jobs.ts` — job types, polling limits, the resume
+  record in `localStorage`.
 - `apps/web/lib/tiktok-url.ts` — `extractTikTokUrl` / `extractTikTokUrlFrom`.
 - `apps/web/components/RecipeDetail.tsx` — the result layout.
-- Existing job APIs: `POST /api/recipes/jobs`, `GET /api/recipes/jobs/:id`
-  (see [video-recipes.md](video-recipes.md)).
+- Job APIs: `POST /api/recipes/jobs`, `GET /api/recipes/jobs/:id`,
+  `POST /api/recipes/jobs/:id/cancel` (see [video-recipes.md](video-recipes.md)).
 
 ## Behavior
 - `/create` is headed "Make a recipe" (Fraunces 34px). It shows a **TikTok
@@ -50,28 +56,37 @@ having to keep the tab open while transcription runs.
   read until the user taps **Paste**. If the clipboard has no
   TikTok link, or access is denied or unsupported, a short note says so and
   the field stays usable.
-- While a job runs, a progress screen shows three steps — Fetching video,
-  Transcribing, Building recipe — plus elapsed time. Fetching is active while
-  the job is submitting or queued; Transcribing is active while the server
-  reports processing; all steps complete when the recipe is ready.
-- The user may leave Create while a job runs. The job id, its guest access
-  token and its source type (never the link) are kept in `localStorage`;
-  returning to Create resumes the progress screen and then continues as
-  below.
-  **Start over** stops watching the job and clears that record; the server
-  job continues and re-submitting the same video reuses its result.
-- When the job is ready, Create checks (`HEAD /recipe/:id`) whether the
-  recipe page will show it to this visitor — signed-in owners and published
-  recipes — and if so opens `/recipe/:id`. Otherwise (guests, whose recipe
-  is reachable only with the access token a page visit cannot send) the
-  result shows on Create: the recipe (see [cookbook.md](cookbook.md) for the
-  layout) with **Save to cookbook** in a bar above the bottom navigation
-  and — for link recipes — **Publish to Explore**. Saving or publishing while
-  signed out goes through Google sign-in and returns to
-  `/create?resumeSave=1`, which restores the recipe.
+- **Make recipe** submits the job, records it and goes to
+  `/create/processing/:jobId` ("Making your recipe", no bottom navigation):
+  the link card, a vertical stepper — Fetched video, Transcribing, Building
+  recipe — "Usually under a minute" and a **Cancel** button. Fetching is
+  active while the job is queued; Transcribing while the server reports
+  processing; all steps complete when the recipe is ready.
+- The processing page polls `GET /api/recipes/jobs/:id`, so a refresh, or
+  leaving and coming back, resumes it. The job id, its guest access token
+  and its source type (never the link) are kept in `localStorage`; while
+  one is recorded, Create shows "A recipe is still being made" linking back
+  to it.
+- **Cancel** calls `POST /api/recipes/jobs/:id/cancel`, clears the record
+  and returns to Create. The server marks the job failed and deletes its
+  uploaded video; a job that already finished (404) just returns.
+- When the job is ready, the processing page checks (`HEAD /recipe/:id`)
+  whether the recipe page will show it to this visitor — signed-in owners
+  and published recipes — and if so replaces itself with `/recipe/:id`.
+  Otherwise (guests, whose recipe is reachable only with the access token a
+  page visit cannot send) the recipe shows right there (layout in
+  [cookbook.md](cookbook.md)) with **Save to cookbook** and — for link
+  recipes — **Publish to Explore**. Saving or publishing while signed out
+  goes through Google sign-in and returns to `/create?resumeSave=1`, which
+  restores the recipe.
+- When the server reports the video is not a recipe, the page shows "This
+  doesn't look like a recipe" with how many ingredients and steps were
+  found and whether there was speech, plus **Try another link** and
+  **Upload a different video**. There is no Save, Add to cookbook or Publish control
+  (see [video-recipes.md](video-recipes.md)).
 - Polling stops with an error after 20 minutes, after 5 consecutive failed
   status requests, or when the server reports the job failed or gone (404);
-  each offers **Try again**.
+  each shows the message with **Check again** and a way back to Create.
 
 ## Examples
 
@@ -84,7 +99,10 @@ having to keep the tab open while transcription runs.
 | `/create?text=Look%20https%3A%2F%2Fvm.tiktok.com%2FZMabc123%2F` | Confirm card with that link; address bar becomes `/create`. |
 | `/create?text=hello` | "We couldn't find a TikTok link…" with the paste field open. |
 | Tap Paste, permission denied | Note explains clipboard access isn't available; nothing else changes. |
-| Submit a link, switch to Cookbook, return to Create | Progress screen resumes; the recipe appears when ready. |
+| Submit a link | `/create/processing/<id>` with the stepper. |
+| Reload the processing page | Polling resumes; the recipe appears when ready. |
+| Tap Cancel while processing | Back on Create; the job is failed server-side. |
+| A cooking-ASMR video with no steps | "This doesn't look like a recipe", no save controls. |
 | Signed out, tap Save to cookbook | Google sign-in, then `/create?resumeSave=1` shows the same recipe ready to save. |
 
 ## Verify
@@ -92,7 +110,8 @@ having to keep the tab open while transcription runs.
   `pnpm build`.
 - With `pnpm dev` running, open
   `http://localhost:3000/create?url=https%3A%2F%2Fvm.tiktok.com%2F<code>%2F`,
-  confirm, leave for Explore mid-way, return to Create and see the recipe.
+  confirm, reload the processing page mid-way and see the recipe arrive;
+  start another and Cancel it.
 - Open `/create?text=hello` and confirm the error plus paste field.
 - In Chrome, copy a TikTok share message, open `/create`, tap Paste from
   clipboard, allow the prompt, and confirm the offer appears; block the

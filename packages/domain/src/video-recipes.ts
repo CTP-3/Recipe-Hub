@@ -6,6 +6,7 @@
 
 import { createHash, randomBytes } from "node:crypto";
 import { Prisma, prisma } from "@project/db";
+import { isRealRecipe, NOT_A_RECIPE } from "./recipe-validity";
 import {
   isTikTokHost,
   parseVideoUrl,
@@ -146,6 +147,8 @@ async function reuseVideoSource(
       status: "QUEUED",
       statusUpdatedAt: new Date(),
       errorMessage: null,
+      outcome: null,
+      outcomeDetails: Prisma.DbNull,
       requestedById: input.requestedById,
       accessTokenHash: hashVideoAccessToken(input.accessToken),
     },
@@ -779,6 +782,57 @@ export async function completeVideoSource(
   });
 }
 
+// Stored on a job the user cancelled.
+export const CANCELLED_MESSAGE = "Cancelled.";
+
+// The requester (signed-in user who started it, or the guest holding its
+// access token) cancels a queued or running job. A cancelled regeneration
+// keeps the earlier recipe. Returns the job's uploaded-video key (for the
+// caller to delete) or null when the job is not theirs or already finished.
+export async function cancelVideoSource(sourceId: string, userId: string | null, accessToken: string | null) {
+  const source = await prisma.videoSource.findUnique({ where: { id: sourceId } });
+  if (!source) return null;
+  const mine =
+    (userId !== null && source.requestedById === userId) ||
+    (accessToken !== null && source.accessTokenHash === hashVideoAccessToken(accessToken));
+  if (!mine || (source.status !== "QUEUED" && source.status !== "PROCESSING")) return null;
+  await failVideoSource(sourceId, CANCELLED_MESSAGE);
+  await prisma.videoSource.update({ where: { id: sourceId }, data: { uploadBlobKey: null } });
+  return { uploadBlobKey: source.uploadBlobKey };
+}
+
+// Shown when a regeneration finds no recipe; the earlier recipe is kept.
+export const REGENERATED_NOT_A_RECIPE_MESSAGE =
+  "The new extraction found no recipe in this video, so the earlier recipe was kept.";
+
+// Ends a job whose video had no usable recipe (fewer ingredients or steps
+// than RECIPE_MINIMUMS): nothing is stored as a recipe; the job becomes
+// FAILED with outcome "not_a_recipe" and the counts for the result screen.
+// When a regeneration finds no recipe, the earlier recipe stays as it was.
+export async function markVideoSourceNotARecipe(
+  sourceId: string,
+  details: { ingredients: number; steps: number; transcript: boolean },
+) {
+  const kept = await failVideoSource(sourceId, REGENERATED_NOT_A_RECIPE_MESSAGE);
+  if (kept.count > 0) {
+    const source = await prisma.videoSource.findUnique({ where: { id: sourceId }, select: { status: true } });
+    if (source?.status === "READY") return "kept_previous" as const;
+  }
+  await prisma.videoSource.update({
+    where: { id: sourceId },
+    data: {
+      status: "FAILED",
+      statusUpdatedAt: new Date(),
+      errorMessage: null,
+      outcome: "not_a_recipe",
+      outcomeDetails: details,
+      uploadBlobKey: null,
+      lastProcessedAt: new Date(),
+    },
+  });
+  return "not_a_recipe" as const;
+}
+
 // Records an error for a job. If a recipe already exists (a regeneration
 // failed), the job goes back to READY so the old recipe stays usable;
 // otherwise it becomes FAILED.
@@ -925,6 +979,7 @@ export async function saveGeneratedRecipeForUser(
       });
     }
     if (recipe.visibility === "PRIVATE" && recipe.ownerId !== userId) return null;
+    if (!isRealRecipe(recipe.recipe)) return NOT_A_RECIPE;
 
     const fingerprint = hashSource(`generated-recipe\n${recipe.id}\n${userId}`);
     return transaction.savedRecipe.upsert({
@@ -960,6 +1015,7 @@ export async function publishGeneratedRecipe(userId: string, id: string, publish
     where: { id, ownerId: userId, videoSource: { sourceType: "LINK", status: "READY" } },
   });
   if (!recipe) return null;
+  if (publish && !isRealRecipe(recipe.recipe)) return NOT_A_RECIPE;
   return prisma.generatedRecipe.update({
     where: { id },
     data: { visibility: publish ? "PUBLIC" : "PRIVATE" },

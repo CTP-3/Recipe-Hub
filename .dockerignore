@@ -1,0 +1,23 @@
+# Keep secrets, local data and build output out of image builds.
+**/node_modules
+**/.next
+**/.turbo
+**/dist
+**/*.tsbuildinfo
+packages/db/src/generated
+.git
+.env
+.env.*
+**/.env
+**/.env.*
+!**/.env.example
+.pgdata
+.pglite
+.azurite
+.venv
+.vscode
+services
+deploy
+docs
+tests
+**/.DS_Store

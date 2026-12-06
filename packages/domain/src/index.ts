@@ -1,14 +1,22 @@
 // Public entry point for @project/domain: validation and owner-scoped
-// database queries for saved recipes, boards, video recipe jobs, video URL
+// database queries for saved recipes, cookbooks, video recipe jobs, video URL
 // parsing, USDA nutrition lookups and the shopping list. The web app and worker import from here.
 
 export {
-  boardNameSchema,
-  createBoardForUser,
-  deleteBoardForUser,
-  listBoardsForUser,
-  moveSavedRecipeToBoard,
-} from "./boards";
+  COOKBOOK_ICONS,
+  cookbookCreateSchema,
+  cookbookIcon,
+  cookbookIconSchema,
+  cookbookNameSchema,
+  cookbookUpdateSchema,
+  createCookbookForUser,
+  deleteCookbookForUser,
+  getCookbookForUser,
+  listCookbooksForUser,
+  moveSavedRecipeToCookbook,
+  updateCookbookForUser,
+  type CookbookIcon,
+} from "./cookbooks";
 export {
   deleteSavedRecipeForUser,
   getSavedRecipeForUser,
@@ -24,6 +32,10 @@ export {
   createVideoAccessToken,
   failStaleVideoSources,
   failVideoSource,
+  cancelVideoSource,
+  CANCELLED_MESSAGE,
+  markVideoSourceNotARecipe,
+  REGENERATED_NOT_A_RECIPE_MESSAGE,
   INTERRUPTED_MESSAGE,
   PROCESSING_STALE_MS,
   QUEUED_STALE_MS,
@@ -63,19 +75,18 @@ export {
   cleanIngredientName,
   findNutritionMatch,
   findNutritionReference,
-  linkExistingNutrition,
   normalizeIngredientName,
   nutritionCandidateSchema,
   nutritionCandidatesResponseSchema,
-  nutritionConfirmSchema,
   nutritionFoodSchema,
   nutritionRecipeSchema,
-  nutritionSearchSchema,
-  saveNutritionSelection,
   type NutritionFood,
 } from "./nutrition";
 export {
+  addManualShoppingItem,
   addRecipeToShoppingList,
+  MANUAL_SOURCE_PREFIX,
+  shoppingManualSchema,
   clearCheckedShoppingItems,
   cleanShoppingText,
   deleteShoppingItem,
@@ -93,3 +104,12 @@ export {
   type ShoppingAddInput,
   type ShoppingItemView,
 } from "./shopping";
+export { isRealRecipe, NOT_A_RECIPE, RECIPE_MINIMUMS, recipeCounts } from "./recipe-validity";
+export {
+  accountSettingsSchema,
+  deleteAccount,
+  getAccountSettings,
+  UNITS,
+  updateAccountSettings,
+  type AccountSettingsPatch,
+} from "./account";

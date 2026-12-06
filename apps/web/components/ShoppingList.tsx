@@ -1,19 +1,18 @@
 "use client";
 
-// The Shopping segment of the Cookbook (/cookbook/shopping): the signed-in
-// user's list from /api/shopping, grouped under aisle headings (lib/aisles.ts)
-// with checked rows in their own group at the bottom. Each row has a
-// checkbox, the name, the recipes it came from, and its amount (tap to edit).
-// Delete by swiping left on touch screens or with the trash button (shown on
-// mouse/keyboard devices, and to keyboard focus everywhere). Checking,
-// editing and deleting update at once and roll back if the request fails.
-// See docs/specs/recipes/shopping-list.md.
-import Link from "next/link";
+// Shop (/shop): "Shopping list", "7 items from 3 recipes", an "Add an item"
+// field, then "To buy · N" and "In the basket · N" (checked rows: filled
+// emerald check, struck through, muted background) and a terracotta
+// "Clear checked" button. Each row has a round checkbox, the name, a muted
+// recipe label ("Stuffed Peppers + 1 more") and the amount on the right (tap
+// to edit) or an italic "Not specified". Delete by swiping left on touch
+// screens or with the trash button (shown on mouse/keyboard devices, and to
+// keyboard focus everywhere). Adding, checking, editing and deleting update at
+// once and roll back if the request fails. See docs/specs/recipes/shopping-list.md.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BasketIllustration } from "../illustrations";
-import { CopyIcon, TrashIcon } from "../icons";
-import { AISLES, aisleFor } from "../../lib/aisles";
-import { formatShoppingAmount, parseQuantityInput, shoppingListText } from "../../lib/shopping";
+import { BasketIllustration } from "./illustrations";
+import { CheckIcon, PlusIcon, TrashIcon } from "./icons";
+import { formatShoppingAmount, parseQuantityInput, toShoppingInput } from "../lib/shopping";
 
 type Item = {
   id: string;
@@ -56,12 +55,20 @@ const del = (id: string) => fetch(`/api/shopping/${encodeURIComponent(id)}`, { m
 const byListOrder = (a: Item, b: Item) =>
   Number(a.checked) - Number(b.checked) || a.createdAt.localeCompare(b.createdAt);
 
+// "Stuffed Peppers", "Stuffed Peppers + 1 more", or "" for hand-added items.
+export function recipeLabel(recipes: string[]): string {
+  if (!recipes.length) return "";
+  return recipes.length === 1 ? recipes[0] : `${recipes[0]} + ${recipes.length - 1} more`;
+}
+
 export default function ShoppingList() {
   const [items, setItems] = useState<Item[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
   const [status, setStatus] = useState("");
+  const [draft, setDraft] = useState("");
+  const [adding, setAdding] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -132,48 +139,87 @@ export default function ShoppingList() {
     }
   };
 
-  async function copy() {
+  // "2 lemons" -> { quantity: 2, unit: null, name: "lemons" }. The server
+  // merges it with a matching row and returns that row.
+  async function addItem(event: React.FormEvent) {
+    event.preventDefault();
+    const input = toShoppingInput(draft, 1);
+    if (!input) {
+      setActionError("Type an item to add, like “2 lemons”.");
+      return;
+    }
+    setAdding(true);
+    setActionError("");
     try {
-      await navigator.clipboard.writeText(shoppingListText(items));
-      setStatus("List copied.");
+      const response = await fetch("/api/shopping/items", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      const body = (await response.json().catch(() => null)) as { item?: unknown } | null;
+      if (!response.ok || !isItem(body?.item)) throw new Error("failed");
+      const item = body.item;
+      setItems((list) => [...list.filter((row) => row.id !== item.id), item].sort(byListOrder));
+      setDraft("");
+      setStatus(`Added ${item.name}.`);
     } catch {
-      setActionError("Couldn't copy here. Select and copy the list instead.");
+      setActionError(`Couldn't add “${draft.trim()}”. Try again.`);
+    } finally {
+      setAdding(false);
     }
   }
 
-  const checkedCount = items.filter((item) => item.checked).length;
-  const unchecked = items.filter((item) => !item.checked);
-  const groups: Array<{ aisle: string; rows: Item[] }> = AISLES.map((aisle) => ({
-    aisle,
-    rows: unchecked.filter((item) => aisleFor(item.name) === aisle),
-  })).filter((group) => group.rows.length > 0);
-  if (checkedCount) groups.push({ aisle: "Checked", rows: items.filter((item) => item.checked) });
+  const toBuy = items.filter((item) => !item.checked);
+  const basket = items.filter((item) => item.checked);
+  const recipeCount = new Set(items.flatMap((item) => item.recipes)).size;
+  const rowProps = (item: Item) => ({
+    item,
+    onToggle: () => void toggle(item),
+    onDelete: () => void remove(item),
+    onQuantity: (quantity: number | null) => void setQuantity(item, quantity),
+  });
 
   return (
-    <section aria-labelledby="shopping-heading">
-      <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
-        <div>
-          <h2 id="shopping-heading" className="font-display text-2xl font-bold">
-            Shopping list
-          </h2>
-          {!loading && !loadError && (
-            <p className="text-sm text-ink-soft">
-              {items.length} item{items.length === 1 ? "" : "s"}
-              {checkedCount ? ` · ${checkedCount} checked` : ""}
-            </p>
-          )}
-        </div>
-        {items.length > 0 && (
+    <div className="px-5">
+      <h1 className="font-display text-[2.5rem] font-bold leading-tight">Shopping list</h1>
+      {!loading && !loadError && (
+        <p className="text-base text-ink-soft">
+          {items.length} item{items.length === 1 ? "" : "s"}
+          {recipeCount ? ` from ${recipeCount} recipe${recipeCount === 1 ? "" : "s"}` : ""}
+        </p>
+      )}
+
+      <form onSubmit={(event) => void addItem(event)} className="relative mt-4">
+        <label htmlFor="shopping-add" className="sr-only">
+          Add an item
+        </label>
+        <PlusIcon
+          width={22}
+          height={22}
+          aria-hidden="true"
+          className="pointer-events-none absolute left-5 top-1/2 -translate-y-1/2 text-ink"
+        />
+        <input
+          id="shopping-add"
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          maxLength={160}
+          placeholder="Add an item"
+          enterKeyHint="done"
+          autoComplete="off"
+          disabled={adding}
+          className="h-[52px] w-full rounded-full border-[1.5px] border-field bg-paper pl-14 pr-24 text-base placeholder:text-ink-soft/80"
+        />
+        {draft.trim() && (
           <button
-            type="button"
-            onClick={() => void copy()}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border-[1.5px] border-line bg-paper px-4 text-sm font-bold text-ink hover:bg-sage-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            type="submit"
+            disabled={adding}
+            className="absolute right-1.5 top-1/2 min-h-11 -translate-y-1/2 rounded-full bg-brand px-4 text-sm font-bold text-white hover:bg-brand-dark disabled:opacity-60"
           >
-            <CopyIcon width={16} height={16} />
-            Copy list
+            {adding ? "Adding…" : "Add"}
           </button>
         )}
-      </div>
+      </form>
 
       <p role="status" aria-live="polite" className="sr-only">
         {status}
@@ -185,9 +231,9 @@ export default function ShoppingList() {
       )}
 
       {loading ? (
-        <ul aria-hidden="true" className="mt-4 space-y-2">
+        <ul aria-hidden="true" className="mt-4 space-y-2.5">
           {[0, 1, 2, 3].map((key) => (
-            <li key={key} className="h-16 animate-pulse rounded-2xl bg-sage-soft" />
+            <li key={key} className="h-[72px] animate-pulse rounded-[18px] bg-paper/70" />
           ))}
         </ul>
       ) : loadError ? (
@@ -201,43 +247,47 @@ export default function ShoppingList() {
         <div className="mt-4 flex flex-col items-center rounded-[20px] border-[1.5px] border-line bg-paper px-6 py-10 text-center">
           <BasketIllustration />
           <p className="mt-4 font-display text-lg font-bold">Nothing here yet.</p>
-          <p className="mt-1 text-sm text-ink-soft">Add ingredients from any recipe.</p>
-          <Link
-            href="/"
-            className="mt-5 inline-flex min-h-12 items-center rounded-full bg-brand px-6 font-bold text-white hover:bg-brand-dark"
-          >
-            Explore recipes
-          </Link>
+          <p className="mt-1 text-sm text-ink-soft">Add ingredients from any recipe, or type an item above.</p>
         </div>
       ) : (
         <>
-          {groups.map(({ aisle, rows }) => (
-            <section key={aisle} aria-label={aisle} className="mt-5">
-              <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-ink-soft">{aisle}</h3>
-              <ul className="space-y-2">
-                {rows.map((item) => (
-                  <Row
-                    key={item.id}
-                    item={item}
-                    onToggle={() => void toggle(item)}
-                    onDelete={() => void remove(item)}
-                    onQuantity={(quantity) => void setQuantity(item, quantity)}
-                  />
+          {toBuy.length > 0 && (
+            <section aria-labelledby="to-buy" className="mt-4">
+              <h2 id="to-buy" className="mb-2 text-base font-bold text-ink-soft">
+                To buy · {toBuy.length}
+              </h2>
+              <ul className="space-y-2.5">
+                {toBuy.map((item) => (
+                  <Row key={item.id} {...rowProps(item)} />
                 ))}
               </ul>
             </section>
-          ))}
-          <button
-            type="button"
-            onClick={() => void clearChecked()}
-            disabled={checkedCount === 0}
-            className="mt-6 inline-flex min-h-11 w-full items-center justify-center rounded-full border-[1.5px] border-brand px-5 font-bold text-brand hover:bg-sage-soft disabled:border-line disabled:text-ink-soft disabled:hover:bg-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-          >
-            Clear checked{checkedCount ? ` (${checkedCount})` : ""}
-          </button>
+          )}
+          {basket.length > 0 && (
+            <section aria-labelledby="in-basket" className="mt-5">
+              <h2 id="in-basket" className="mb-2 text-base font-bold text-ink-soft">
+                In the basket · {basket.length}
+              </h2>
+              <ul className="space-y-2.5">
+                {basket.map((item) => (
+                  <Row key={item.id} {...rowProps(item)} />
+                ))}
+              </ul>
+              <div className="mt-5 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => void clearChecked()}
+                  className="inline-flex min-h-12 items-center gap-2 rounded-full border-[1.5px] border-terracotta-dark px-7 text-base font-bold text-terracotta-dark hover:bg-terracotta-soft"
+                >
+                  <TrashIcon width={20} height={20} aria-hidden="true" />
+                  Clear checked
+                </button>
+              </div>
+            </section>
+          )}
         </>
       )}
-    </section>
+    </div>
   );
 }
 
@@ -262,6 +312,7 @@ function Row({
   const swiped = useRef(false);
   const checkboxId = `shopping-${item.id}`;
   const amount = formatShoppingAmount(item.quantity, item.unit);
+  const label = recipeLabel(item.recipes);
 
   function startEdit() {
     setDraft(item.quantity === null ? "" : formatShoppingAmount(item.quantity, null));
@@ -280,15 +331,15 @@ function Row({
   }
 
   return (
-    <li className={`relative overflow-hidden rounded-2xl ${offset < 0 ? "bg-terracotta" : ""}`}>
+    <li className={`relative overflow-hidden rounded-[18px] ${offset < 0 ? "bg-terracotta" : ""}`}>
       <div aria-hidden="true" className="absolute inset-y-0 right-0 flex items-center pr-5 text-white">
         <TrashIcon width={22} height={22} />
       </div>
       <div
         style={{ transform: offset ? `translateX(${offset}px)` : undefined }}
-        className={`relative flex items-center gap-2 rounded-2xl border-[1.5px] border-line bg-paper py-1 pl-1 pr-2 touch-pan-y ${
-          drag.current?.swiping ? "" : "transition-transform"
-        }`}
+        className={`relative flex items-center gap-2 rounded-[18px] border-[1.5px] border-line py-1.5 pl-2 pr-2 touch-pan-y ${
+          item.checked ? "bg-divider" : "bg-paper"
+        } ${drag.current?.swiping ? "" : "transition-transform"}`}
         onPointerDown={(event) => {
           if (event.pointerType !== "touch") return;
           drag.current = { x: event.clientX, y: event.clientY, swiping: false };
@@ -331,25 +382,25 @@ function Row({
           }
         }}
       >
-        <label htmlFor={checkboxId} className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center">
-          <input
-            id={checkboxId}
-            type="checkbox"
-            checked={item.checked}
-            onChange={onToggle}
-            className="h-5 w-5 cursor-pointer accent-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-          />
+        <label htmlFor={checkboxId} className="flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center">
+          <input id={checkboxId} type="checkbox" checked={item.checked} onChange={onToggle} className="peer sr-only" />
+          <span
+            aria-hidden="true"
+            className={`flex h-8 w-8 items-center justify-center rounded-full border-[2.5px] peer-focus-visible:outline peer-focus-visible:outline-[3px] peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand ${
+              item.checked ? "border-brand bg-brand text-white" : "border-brand"
+            }`}
+          >
+            {item.checked && <CheckIcon width={18} height={18} strokeWidth={3} />}
+          </span>
           <span className="sr-only">
-            {item.checked ? "Bought" : "Not bought yet"}: {item.name}
+            {item.checked ? "In the basket" : "To buy"}: {item.name}
           </span>
         </label>
-        <div className="min-w-0 flex-1 py-1.5">
-          <p className={`break-words font-bold leading-snug ${item.checked ? "text-ink-soft line-through" : ""}`}>
+        <div className="min-w-0 flex-1 py-1">
+          <p className={`break-words text-lg font-bold leading-snug ${item.checked ? "text-ink-soft line-through" : ""}`}>
             {item.name}
           </p>
-          {item.recipes.length > 0 && (
-            <p className="break-words text-xs text-ink-soft">{item.recipes.join(" · ")}</p>
-          )}
+          {label && <p className="break-words text-sm text-ink-soft">{label}</p>}
         </div>
         {editing ? (
           <form
@@ -386,19 +437,19 @@ function Row({
           <button
             type="button"
             onClick={startEdit}
-            aria-label={`${amount || "No amount"} — change amount of ${item.name}`}
-            className={`min-h-11 max-w-[40%] shrink-0 rounded-xl px-2.5 text-right text-sm font-bold break-words hover:bg-sage-soft focus-visible:outline-2 focus-visible:outline-brand ${
-              item.checked ? "text-ink-soft line-through" : ""
-            } ${amount ? "" : "font-normal text-ink-soft"}`}
+            aria-label={`${amount || "Not specified"}, change amount of ${item.name}`}
+            className={`min-h-11 max-w-[40%] shrink-0 break-words rounded-xl px-2.5 text-right text-base hover:bg-sage-soft ${
+              amount ? "font-bold" : "italic text-ink-soft"
+            } ${item.checked && amount ? "text-ink-soft" : ""}`}
           >
-            {amount || "Add amount"}
+            {amount || "Not specified"}
           </button>
         )}
         <button
           type="button"
           onClick={onDelete}
           aria-label={`Delete ${item.name}`}
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink-soft hover:bg-sage-soft hover:text-terracotta-dark focus-visible:outline-2 focus-visible:outline-brand pointer-coarse:sr-only pointer-coarse:focus:not-sr-only"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink-soft hover:bg-sage-soft hover:text-terracotta-dark pointer-coarse:sr-only pointer-coarse:focus:not-sr-only"
         >
           <TrashIcon width={20} height={20} />
         </button>

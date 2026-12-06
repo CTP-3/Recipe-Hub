@@ -238,3 +238,20 @@ export function recipeTotals(
 export function divideMacros(macros: Macros, by: number): Macros {
   return { calories: macros.calories / by, protein: macros.protein / by, carbs: macros.carbs / by, fat: macros.fat / by };
 }
+
+// "Enough measured ingredients to estimate": at least this share of a
+// recipe's ingredients must turn into grams (an amount plus a USDA match)
+// before the recipe page shows a nutrition card. Below it the numbers would
+// mislead, so no card is shown at all.
+export const NUTRITION_MIN_COUNTED_SHARE = 0.5;
+
+// True when `counted` of `total` ingredients is enough for an estimate.
+export function hasEnoughForEstimate(counted: number, total: number): boolean {
+  return total > 0 && counted > 0 && counted / total >= NUTRITION_MIN_COUNTED_SHARE;
+}
+
+// How many ingredients have a numeric amount at all. If even these are not
+// enough, the USDA lookup is skipped.
+export function measuredCount(ingredients: IngredientInput[]): number {
+  return ingredients.filter((item) => parseAmount(item.quantity) !== null).length;
+}

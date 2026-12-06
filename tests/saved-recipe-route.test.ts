@@ -24,7 +24,10 @@ vi.mock("../packages/auth/src/auth", () => ({
   ),
 }));
 
-vi.mock("../packages/domain/src/index", () => ({
+vi.mock("../packages/domain/src/index", async () => ({
+  ...(await vi.importActual<typeof import("../packages/domain/src/recipe-validity")>(
+    "../packages/domain/src/recipe-validity",
+  )),
   saveRecipeForUser: state.save,
   saveGeneratedRecipeForUser: state.saveGenerated,
   getSavedRecipeForUser: state.get,

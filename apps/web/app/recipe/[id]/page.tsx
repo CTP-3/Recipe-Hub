@@ -1,11 +1,12 @@
 // Recipe detail page (/recipe/:id) for a generated recipe. Visible if it is
 // published, owned or bookmarked by the user; otherwise 404. Owners of link
-// recipes also get the regenerate control.
+// recipes also get Publish/Unpublish and the regenerate control.
 import { notFound } from "next/navigation";
 import { currentUserId } from "@project/auth";
-import { getGeneratedRecipeForUser, savedRecipePayloadSchema } from "@project/domain";
+import { getAccountSettings, getGeneratedRecipeForUser, savedRecipePayloadSchema } from "@project/domain";
 import OriginalVideoAttribution from "../../../components/OriginalVideoAttribution";
 import RecipeDetail from "../../../components/RecipeDetail";
+import PublishToggle from "../../../components/PublishToggle";
 import RegenerateRecipeButton from "../../../components/RegenerateRecipeButton";
 import SaveGeneratedRecipeButton from "../../../components/SaveGeneratedRecipeButton";
 
@@ -20,7 +21,10 @@ export default async function RecipeDetailPage({
 }) {
   const { id } = await params;
   const userId = await currentUserId();
-  const generated = await getGeneratedRecipeForUser(id, userId);
+  const [generated, settings] = await Promise.all([
+    getGeneratedRecipeForUser(id, userId),
+    userId ? getAccountSettings(userId) : null,
+  ]);
   if (!generated) notFound();
 
   const parsed = savedRecipePayloadSchema.safeParse({
@@ -44,6 +48,7 @@ export default async function RecipeDetailPage({
       backLabel="Back to Explore"
       sharePath={`/recipe/${generated.id}`}
       signedIn={Boolean(userId)}
+      defaultServings={settings?.defaultServings ?? null}
       shoppingKey={generated.id}
       attribution={
         <OriginalVideoAttribution
@@ -76,7 +81,13 @@ export default async function RecipeDetailPage({
       }
       actions={
         userId && generated.ownerId === userId && source.sourceType === "LINK" ? (
-          <RegenerateRecipeButton sourceId={source.id} />
+          <div className="space-y-3">
+            <PublishToggle
+              generatedRecipeId={generated.id}
+              initialVisibility={generated.visibility === "PUBLIC" ? "public" : "private"}
+            />
+            <RegenerateRecipeButton sourceId={source.id} />
+          </div>
         ) : undefined
       }
       footer={

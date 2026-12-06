@@ -1,7 +1,7 @@
 // Shopping list API end to end on an in-memory PGlite database with only the
 // session mocked: adding a recipe, re-adding it without duplicates, merging
 // with a second recipe, different units staying apart, check/edit/delete,
-// clear checked, validation, and owner scoping (404 for anyone else's item).
+// clear checked, items typed into "Add an item", validation, and owner scoping (404 for anyone else's item).
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const session = vi.hoisted(() => ({ userId: "shopper" as string | null }));
@@ -13,6 +13,7 @@ type Routes = {
   list: typeof import("../apps/web/app/api/shopping/route");
   item: typeof import("../apps/web/app/api/shopping/[id]/route");
   clear: typeof import("../apps/web/app/api/shopping/clear-checked/route");
+  manual: typeof import("../apps/web/app/api/shopping/items/route");
 };
 let routes: Routes;
 let prisma: typeof import("@project/db").prisma;
@@ -53,6 +54,7 @@ beforeAll(async () => {
     list: await import("../apps/web/app/api/shopping/route"),
     item: await import("../apps/web/app/api/shopping/[id]/route"),
     clear: await import("../apps/web/app/api/shopping/clear-checked/route"),
+    manual: await import("../apps/web/app/api/shopping/items/route"),
   };
   await prisma.user.create({ data: { id: "shopper" } });
   await prisma.user.create({ data: { id: "someone-else" } });
@@ -159,5 +161,28 @@ describe("shopping list API", () => {
 
     session.userId = "shopper";
     expect(await list()).toMatchObject([{ id: mine.id, quantity: 1, checked: false }]);
+  });
+
+  it("adds typed items, merging with a recipe row and keeping the amount on re-add", async () => {
+    const typed = async (body: unknown) => {
+      const response = await routes.manual.POST(json("POST", body));
+      return { status: response.status, json: await response.json() };
+    };
+    expect((await typed({ name: "", quantity: null, unit: null })).status).toBe(400);
+    expect((await typed({ name: "milk", quantity: -1, unit: null })).status).toBe(400);
+    expect((await typed({ name: "milk", quantity: 1, unit: null, userId: "someone-else" })).status).toBe(400);
+
+    await add("peppers", "Stuffed Peppers", [{ name: "lemons", quantity: 1, unit: null }]);
+    const merged = await typed({ name: "Lemon", quantity: 2, unit: null });
+    expect(merged.status).toBe(201);
+    // The recipe label lists recipes only; the typed amount is added in.
+    expect(merged.json.item).toMatchObject({ name: "lemons", quantity: 3, recipes: ["Stuffed Peppers"] });
+
+    // Re-adding the recipe replaces only its own contribution.
+    await add("peppers", "Stuffed Peppers", [{ name: "lemons", quantity: 2, unit: null }]);
+    expect(find(await list(), "lemon")?.quantity).toBe(4);
+
+    const alone = await typed({ name: "dish soap", quantity: null, unit: null });
+    expect(alone.json.item).toMatchObject({ name: "dish soap", quantity: null, recipes: [] });
   });
 });

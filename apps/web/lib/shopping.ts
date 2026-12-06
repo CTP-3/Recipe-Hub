@@ -1,6 +1,6 @@
 // Client helpers for the shopping list: turning a recipe's ingredients into
 // list items scaled to the servings stepper, formatting amounts and units
-// for display, and the plain-text copy of the list.
+// for display, and parsing typed amounts.
 import { formatAmount, parseAmount, splitLeadingAmount } from "./scale-quantity";
 
 export type ShoppingInput = { name: string; quantity: number | null; unit: string | null };
@@ -102,15 +102,4 @@ export function parseQuantityInput(value: string): number | null | undefined {
   if (!text) return null;
   const amount = parseAmount(text);
   return amount !== null && amount > 0 && amount <= 100_000 ? amount : undefined;
-}
-
-// The list as plain text for Notes/Messages: one "☐ 2 cloves garlic" line
-// per item, "☑" for checked ones.
-export function shoppingListText(items: Array<{ name: string; quantity: number | null; unit: string | null; checked: boolean }>) {
-  return items
-    .map((item) => {
-      const amount = formatShoppingAmount(item.quantity, item.unit);
-      return `${item.checked ? "☑" : "☐"} ${amount ? `${amount} ` : ""}${item.name}`;
-    })
-    .join("\n");
 }

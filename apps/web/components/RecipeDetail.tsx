@@ -1,22 +1,23 @@
 "use client";
 
 // Recipe detail layout shared by /recipe/:id, /my-recipes/saved/:id and the
-// Create result: 44px round back (and optional share) buttons; the title with
-// time and servings beside a 164px round cover (or dish art); the original-
-// video credit; "Ingredients" with a servings stepper that scales amounts and
-// a 2-column grid of pastel ingredient cards; a collapsed "Steps" row that
-// expands to the numbered steps; a collapsed "Nutrition" row (USDA estimate,
-// see RecipeNutrition.tsx); then tips, extra actions and the footer. For
-// signed-in users each ingredient card opens its nutrition sheet.
-// The main action (Save to cookbook) sits in a bar fixed to the bottom.
+// Create result: round back (and optional share) buttons; the title with time
+// and servings beside a round cover (or dish art); the original-video credit;
+// "Ingredients" with a servings stepper and one card of plain rows (name on
+// the left in Fraunces, the scaled amount on the right, or an italic "Not
+// specified"); the Nutrition card, only when an estimate exists
+// (RecipeNutrition.tsx); a collapsed "Steps" row that expands; then tips,
+// extra actions and the footer. A bar fixed to the bottom holds "Add to list"
+// and the main action (Save to cookbook).
 import Link from "next/link";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import AddToShoppingList from "./AddToShoppingList";
 import RecipeCoverImage from "./RecipeCoverImage";
-import { IngredientNutritionSheet, NutritionPanel, useRecipeNutrition } from "./RecipeNutrition";
+import { NutritionCard, nutritionEstimate, useRecipeNutrition } from "./RecipeNutrition";
 import { BackIcon, ChevronRightIcon, ClockIcon, MinusIcon, PlusIcon, ShareIcon, UserIcon } from "./icons";
-import { DISH_ART, ingredientIcon } from "./illustrations";
+import { DISH_ART } from "./illustrations";
 import { baseServings, scaleQuantity } from "../lib/scale-quantity";
+import { formatShoppingAmount, toShoppingInput } from "../lib/shopping";
 import type { IngredientInput } from "../lib/nutrition-math";
 
 export type DetailIngredient =
@@ -46,8 +47,6 @@ export type DetailRecipe = {
   tips?: string[];
 };
 
-// Ingredient card backgrounds, cycled in order: blush, mint, sand, sky.
-const TINTS = ["bg-tint-rose", "bg-tint-mint", "bg-tint-sand", "bg-tint-sky"];
 // The most servings the stepper allows.
 const MAX_SERVINGS = 48;
 
@@ -66,28 +65,39 @@ export function recipeTimeLabel(recipe: DetailRecipe): string | null {
   return parts.length ? parts.join(" + ") : null;
 }
 
-// Display name and amount for one ingredient, scaled by `factor`.
-function describeIngredient(item: DetailIngredient, factor: number) {
-  // Plain-text ingredients ("2 eggs") scale their leading number in place.
+// "350ml" with unit "ml" already includes its unit.
+const endsWithUnit = (quantity: string, unit: string) =>
+  quantity.toLowerCase().replace(/[\s.]/g, "").endsWith(unit.toLowerCase().replace(/[\s.]/g, ""));
+
+// Display name and amount for one ingredient, scaled by `factor`. The amount
+// is null when the recipe does not give one (shown as "Not specified").
+export function describeIngredient(item: DetailIngredient, factor: number) {
+  // Plain-text ingredients ("2 cups flour") are split into amount and name.
   if (typeof item === "string") {
-    return { name: String(scaleQuantity(item, factor)), amount: null, estimated: false };
+    const parsed = toShoppingInput(item, factor);
+    if (!parsed) return { name: item.trim() || "Ingredient", amount: null, estimated: false };
+    return {
+      name: parsed.name,
+      amount: parsed.quantity === null ? null : formatShoppingAmount(parsed.quantity, parsed.unit),
+      estimated: false,
+    };
   }
-  const quantity =
-    item.quantity === null || item.quantity === undefined || item.quantity === ""
-      ? null
-      : scaleQuantity(typeof item.quantity === "string" ? item.quantity.trim() : item.quantity, factor);
-  const amount = quantity === null ? "" : [quantity, item.unit].filter(Boolean).join(" ");
-  return {
-    name: item.name ?? item.item ?? "Ingredient",
-    amount,
-    estimated: item.estimated === true && Boolean(amount),
-  };
+  const name = item.name ?? item.item ?? "Ingredient";
+  if (!known(item.quantity ?? null)) return { name, amount: null, estimated: false };
+  const scaled = String(
+    scaleQuantity(typeof item.quantity === "string" ? item.quantity.trim() : (item.quantity as number), factor),
+  );
+  const unit = known(item.unit ?? null) ? item.unit!.trim() : "";
+  const amount = unit && !endsWithUnit(scaled, unit) ? `${scaled} ${unit}` : scaled;
+  return { name, amount, estimated: item.estimated === true };
 }
 
-// Unscaled name/quantity/unit for the nutrition maths. Plain-text ingredients
-// have no separate amount, so they are looked up but not counted.
+// Unscaled name/quantity/unit for the nutrition maths.
 function nutritionInput(item: DetailIngredient): IngredientInput {
-  if (typeof item === "string") return { name: item, quantity: null, unit: null };
+  if (typeof item === "string") {
+    const parsed = toShoppingInput(item, 1);
+    return { name: parsed?.name ?? item, quantity: parsed?.quantity ?? null, unit: parsed?.unit ?? null };
+  }
   return { name: item.name ?? item.item ?? "", quantity: item.quantity ?? null, unit: item.unit ?? null };
 }
 
@@ -103,8 +113,8 @@ type Props = {
   sharePath?: string;
   // The main action, shown in the fixed bottom bar (Save to cookbook).
   primaryAction?: React.ReactNode;
-  // Set when the bottom navigation is visible (the Create result), so the
-  // bar sits on top of it instead of covering it.
+  // Set when the bottom navigation is visible, so the bar sits on top of it
+  // instead of covering it.
   barAboveNav?: boolean;
   // Other controls (publish, regenerate), shown after the steps.
   actions?: React.ReactNode;
@@ -112,10 +122,13 @@ type Props = {
   attribution?: React.ReactNode;
   // Notes after everything else (disclaimers).
   footer?: React.ReactNode;
-  // Nutrition needs a signed-in user; guests see a sign-in row instead.
+  // Nutrition and the shopping list need a signed-in user.
   signedIn?: boolean;
-  // Stable id for "Add to shopping list" (re-adding updates instead of
-  // duplicating); the button is hidden without one.
+  // The user's "Default servings" setting: the stepper starts here when the
+  // recipe states its servings.
+  defaultServings?: number | null;
+  // Stable id for "Add to list" (re-adding updates instead of duplicating);
+  // the button is hidden without one.
   shoppingKey?: string;
 };
 
@@ -129,13 +142,13 @@ function artFor(title: string) {
   return DISH_ART[hash % DISH_ART.length].Art;
 }
 
-// Title at 40px as designed; if a single word is wider than the title column
+// Title at 44px as designed; if a single word is wider than the title column
 // it steps down (to 24px at least) so words never break mid-way.
 function FitTitle({ title }: { title: string }) {
   const ref = useRef<HTMLHeadingElement>(null);
-  const [size, setSize] = useState(40);
+  const [size, setSize] = useState(44);
   useLayoutEffect(() => {
-    setSize(40);
+    setSize(44);
   }, [title]);
   useLayoutEffect(() => {
     const element = ref.current;
@@ -196,11 +209,12 @@ export default function RecipeDetail({
   attribution,
   footer,
   signedIn = false,
+  defaultServings = null,
   shoppingKey,
 }: Props) {
   const base = baseServings(recipe.servings);
   // With known servings the stepper counts servings; otherwise it counts batches.
-  const [count, setCount] = useState(base ?? 1);
+  const [count, setCount] = useState(base && defaultServings ? defaultServings : base ?? 1);
   const factor = base ? count / base : count;
   const time = recipeTimeLabel(recipe);
   const title = recipe.title || "Untitled recipe";
@@ -208,15 +222,11 @@ export default function RecipeDetail({
   const servingsLabel = base ? `${count} serving${count === 1 ? "" : "s"}` : `${count}× batch`;
   const Art = artFor(title);
   const nutritionInputs = useMemo(() => recipe.ingredients.map(nutritionInput), [recipe.ingredients]);
-  const nutrition = useRecipeNutrition(nutritionInputs);
-  // Index of the ingredient whose nutrition sheet is open.
-  const [sheetIndex, setSheetIndex] = useState<number | null>(null);
-  function openSheet(index: number) {
-    if (nutrition.status === "idle" || nutrition.status === "error") void nutrition.load();
-    setSheetIndex(index);
-  }
+  const foods = useRecipeNutrition(nutritionInputs, signedIn);
+  const estimate = nutritionEstimate(nutritionInputs, foods, base, count);
   const stepButton =
-    "relative flex h-[34px] w-[34px] items-center justify-center rounded-full disabled:opacity-40 before:absolute before:-inset-[5px]";
+    "relative flex h-10 w-10 items-center justify-center rounded-full disabled:opacity-40 before:absolute before:-inset-[3px]";
+  const hasBar = Boolean(primaryAction || shoppingKey);
 
   return (
     <article className="space-y-4 px-5">
@@ -236,7 +246,7 @@ export default function RecipeDetail({
       <header className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <FitTitle title={title} />
-          <ul className="mt-3 space-y-1.5 text-sm text-ink-soft">
+          <ul className="mt-3 space-y-1.5 text-base text-ink-soft">
             {time && (
               <li className="flex items-center gap-2">
                 <ClockIcon width={16} height={16} />
@@ -251,12 +261,12 @@ export default function RecipeDetail({
             )}
           </ul>
         </div>
-        <div className="flex h-[164px] w-[164px] shrink-0 items-center justify-center overflow-hidden rounded-full bg-sage-soft">
+        <div className="flex aspect-square w-[clamp(7.5rem,38vw,11rem)] shrink-0 items-center justify-center overflow-hidden rounded-full bg-sage-soft">
           <RecipeCoverImage
             src={coverSrc}
             alt={`Finished dish: ${title}`}
             className="h-full w-full object-cover"
-            fallback={<Art className="h-[114px] w-[142px]" />}
+            fallback={<Art className="h-[70%] w-[86%]" />}
           />
         </div>
       </header>
@@ -265,7 +275,7 @@ export default function RecipeDetail({
 
       <section aria-labelledby="ingredients-heading">
         <div className="flex items-center justify-between gap-3">
-          <h2 id="ingredients-heading" className="font-display text-[22px] font-bold">
+          <h2 id="ingredients-heading" className="font-display text-[1.75rem] font-bold">
             Ingredients
           </h2>
           <div className="flex items-center gap-1" role="group" aria-label="Servings">
@@ -276,9 +286,9 @@ export default function RecipeDetail({
               aria-label={base ? "Fewer servings" : "Smaller batch"}
               className={`${stepButton} border-[1.5px] border-brand text-brand`}
             >
-              <MinusIcon width={18} height={18} />
+              <MinusIcon width={20} height={20} />
             </button>
-            <output aria-live="polite" className="min-w-[62px] whitespace-nowrap px-1 text-center text-sm font-bold">
+            <output aria-live="polite" className="min-w-[5.5rem] whitespace-nowrap px-1 text-center text-base font-bold">
               {servingsLabel}
             </output>
             <button
@@ -288,53 +298,28 @@ export default function RecipeDetail({
               aria-label={base ? "More servings" : "Bigger batch"}
               className={`${stepButton} bg-brand text-white`}
             >
-              <PlusIcon width={18} height={18} />
+              <PlusIcon width={20} height={20} />
             </button>
           </div>
         </div>
-        {shoppingKey && (
-          <div className="mt-3">
-            <AddToShoppingList
-              recipeKey={shoppingKey}
-              recipeTitle={title}
-              ingredients={recipe.ingredients}
-              factor={factor}
-              signedIn={signedIn}
-            />
-          </div>
-        )}
         {recipe.ingredients.length ? (
-          <ul className="mt-3 grid grid-cols-2 gap-2.5">
+          <ul className="mt-3 divide-y-[1.5px] divide-divider rounded-[22px] border-[1.5px] border-line bg-paper">
             {recipe.ingredients.map((item, index) => {
               const { name, amount, estimated } = describeIngredient(item, factor);
-              const Icon = ingredientIcon(name, index);
-              const tint = TINTS[index % TINTS.length];
-              const content = (
-                <>
-                  <Icon className="h-11 w-11" />
-                  <span className="mt-2 block font-display text-base font-bold leading-snug">{name}</span>
-                  {amount !== null && (
-                    <span className="mt-1.5 inline-flex items-center gap-1 rounded-xl bg-paper px-2.5 py-1 text-xs font-bold">
-                      {estimated && <span className="text-ink-soft">est.</span>}
-                      {amount || "amount not given"}
-                    </span>
-                  )}
-                </>
-              );
               return (
-                <li key={index} className="flex">
-                  {signedIn ? (
-                    <button
-                      type="button"
-                      onClick={() => openSheet(index)}
-                      aria-haspopup="dialog"
-                      className={`w-full rounded-[18px] p-3 text-left hover:brightness-[0.97] ${tint}`}
-                    >
-                      {content}
-                      <span className="sr-only">, show nutrition</span>
-                    </button>
+                <li key={index} className="flex items-baseline justify-between gap-4 px-5 py-3.5">
+                  <span className="min-w-0 break-words font-display text-lg font-bold leading-snug">{name}</span>
+                  {amount ? (
+                    <span className="max-w-[45%] shrink-0 break-words text-right text-base font-bold">
+                      {estimated && (
+                        <span className="font-normal text-ink-soft" title="Estimated amount">
+                          about{" "}
+                        </span>
+                      )}
+                      {amount}
+                    </span>
                   ) : (
-                    <div className={`w-full rounded-[18px] p-3 ${tint}`}>{content}</div>
+                    <span className="shrink-0 text-right text-base italic text-ink-soft">Not specified</span>
                   )}
                 </li>
               );
@@ -345,10 +330,12 @@ export default function RecipeDetail({
         )}
       </section>
 
-      <details className="group rounded-[18px] border-[1.5px] border-line bg-paper">
-        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 [&::-webkit-details-marker]:hidden">
-          <h2 className="font-display text-lg font-bold">Steps</h2>
-          <span className="flex items-center gap-1.5 text-sm text-ink-soft">
+      <NutritionCard estimate={estimate} />
+
+      <details className="group rounded-[22px] border-[1.5px] border-line bg-paper">
+        <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-5 py-3.5 [&::-webkit-details-marker]:hidden">
+          <h2 className="font-display text-[1.375rem] font-bold">Steps</h2>
+          <span className="flex items-center gap-1.5 text-base text-ink-soft">
             {stepCount} step{stepCount === 1 ? "" : "s"}
             <ChevronRightIcon width={20} height={20} className="transition group-open:rotate-90" />
           </span>
@@ -380,29 +367,6 @@ export default function RecipeDetail({
         </div>
       </details>
 
-      <NutritionPanel
-        signedIn={signedIn}
-        status={nutrition.status}
-        items={nutrition.items}
-        ingredients={nutritionInputs}
-        baseServings={base}
-        count={count}
-        onLoad={() => void nutrition.load()}
-      />
-
-      {signedIn && (
-        <IngredientNutritionSheet
-          open={sheetIndex !== null}
-          onClose={() => setSheetIndex(null)}
-          ingredient={sheetIndex !== null ? nutritionInputs[sheetIndex] ?? null : null}
-          amountLabel={sheetIndex !== null ? describeIngredient(recipe.ingredients[sheetIndex], factor).amount || null : null}
-          factor={factor}
-          item={sheetIndex !== null ? nutrition.items[sheetIndex] ?? null : null}
-          status={nutrition.status}
-          onChoose={(food) => sheetIndex !== null && nutrition.choose(sheetIndex, food)}
-        />
-      )}
-
       {recipe.tips?.length ? (
         <section aria-labelledby="tips-heading" className="rounded-[18px] bg-sage-soft p-4">
           <h2 id="tips-heading" className="font-display text-lg font-bold">
@@ -419,15 +383,26 @@ export default function RecipeDetail({
       {actions && <div className="space-y-3">{actions}</div>}
       {footer}
 
-      {primaryAction && (
+      {hasBar && (
         <div
-          className={`fixed inset-x-0 z-50 mx-auto max-w-[45rem] border-t-[1.5px] border-line bg-paper px-5 pt-3 ${
+          className={`fixed inset-x-0 z-50 mx-auto flex max-w-[45rem] gap-3 border-t-[1.5px] border-line bg-paper px-5 pt-3 ${
             barAboveNav
-              ? "bottom-[calc(87px+env(safe-area-inset-bottom))] pb-3"
-              : "bottom-0 pb-[calc(28px+env(safe-area-inset-bottom))]"
+              ? "bottom-[calc(5.25rem+env(safe-area-inset-bottom))] pb-3"
+              : "bottom-0 pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
           }`}
         >
-          {primaryAction}
+          {shoppingKey && (
+            <div className="shrink-0">
+              <AddToShoppingList
+                recipeKey={shoppingKey}
+                recipeTitle={title}
+                ingredients={recipe.ingredients}
+                factor={factor}
+                signedIn={signedIn}
+              />
+            </div>
+          )}
+          {primaryAction && <div className="min-w-0 flex-1">{primaryAction}</div>}
         </div>
       )}
     </article>

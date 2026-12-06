@@ -224,7 +224,7 @@ describe("persisted video recipes", () => {
     await domain.completeVideoSource(source.source.id, {
       recipe: {
         title: "Jamaican Meatloaf",
-        ingredients: [],
+        ingredients: [{ item: "beef", quantity: 2, unit: "lb", estimated: false }],
         instructions: ["Bake until cooked."],
       },
     });
@@ -348,7 +348,7 @@ describe("persisted video recipes", () => {
       {
         recipe: {
           title: "Public video recipe",
-          ingredients: [],
+          ingredients: ["1 onion"],
           instructions: ["Cook."],
         },
       },

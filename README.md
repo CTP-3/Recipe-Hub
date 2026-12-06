@@ -7,8 +7,8 @@ worker sends the video through Panoscribe for speech and on-screen text. A
 recipe service then uses the configured Classroom AI endpoint to turn that
 evidence into a recipe.
 
-**Production hosting:** Not available yet. Azure backend and Vercel frontend
-deployment are planned.
+**Production hosting:** one Linux server with Docker Compose behind Caddy —
+see [Deploy](#deploy).
 
 ## What you need
 
@@ -148,7 +148,6 @@ Only TikTok links are offered in the app. Not yet verified live: the browser
 flow of signing in, saving, and publishing, which has automated tests only.
 
 AI-generated amounts and times can be wrong; check them against the video.
-There is no production deployment yet.
 
 ## Tests and checks
 
@@ -164,15 +163,55 @@ The automated tests use local/in-memory test data and do not require the live
 video services. Python extraction-service tests can be run with:
 
 ```sh
-./.venv/bin/python -m unittest discover -s services/recipe-extraction -p 'test_*.py'
+cd services/recipe-extraction
+../../.venv/bin/pip install -r requirements-dev.txt
+../../.venv/bin/python -m unittest test_main tests.test_nutrition tests.test_api_routes tests.test_security
 ```
 
-## Future deployment
+## Deploy
 
-The current plan is to host backend services and data on Azure and the web
-frontend on Vercel. Production infrastructure, secrets, and deployment
-configuration are not finished; local setup is the supported way to run the
-project today.
+Recipe Hub runs on one linux/amd64 server as a Docker Compose stack. Only the
+Caddy reverse proxy is reachable from the internet; it gets HTTPS
+certificates automatically. The contract is in
+[docs/specs/deploy.md](docs/specs/deploy.md) and the decision in
+[ADR-0012](docs/adr/0012-own-server-compose-deploy.md).
+
+**Server needs:** Docker Engine with the Compose plugin, 4+ CPU cores, 8 GB
+RAM (Panoscribe's speech model), 30 GB disk, ports 80 and 443 open, and a
+domain whose DNS points at the server.
+
+1. **Get the code** on the server (e.g. `git clone` into `/opt/recipe-hub`).
+2. **Configure:**
+   ```sh
+   cd deploy
+   cp .env.example .env
+   chmod 600 .env
+   ```
+   Fill in every value (`openssl rand -hex 32` for `POSTGRES_PASSWORD`,
+   `openssl rand -base64 32` for `AUTH_SECRET`). In Google Cloud Console add
+   the redirect URI `https://<your domain>/api/auth/callback/google`.
+   `PANOSCRIBE_IMAGE` must be a linux/amd64 Panoscribe image pinned by
+   digest.
+3. **Start:**
+   ```sh
+   docker compose up -d --build
+   docker compose ps          # every service "healthy"; migrate "exited (0)"
+   ```
+   Migrations run automatically before the web app and worker start.
+4. **Check:** open `https://<your domain>`; `curl -I
+   https://<your domain>/api/health` returns 200.
+
+**Update:** `git pull && docker compose up -d --build` (in `deploy/`). Jobs
+in progress resume from the queue.
+
+**Logs:** `docker compose logs -f web worker recipe-api`.
+
+**Backups:** the data lives in the `postgres-data` and `azurite-data`
+volumes. For example, nightly:
+`docker compose exec -T postgres pg_dump -U recipehub recipehub | gzip > backup-$(date +%F).sql.gz`.
+
+**Firewall:** allow only 22 (SSH), 80 and 443. Docker publishes nothing
+else.
 
 ## More information
 

@@ -1,12 +1,10 @@
 // Recipe ingredients -> shopping list items: amounts scale with the servings
 // stepper (2x servings adds 2x quantities), text amounts parse, and display,
-// editing, copying and aisles behave.
+// and editing behave.
 import { describe, expect, it } from "vitest";
-import { aisleFor } from "../apps/web/lib/aisles";
 import {
   formatShoppingAmount,
   parseQuantityInput,
-  shoppingListText,
   toShoppingInput,
   toShoppingInputs,
 } from "../apps/web/lib/shopping";
@@ -77,28 +75,5 @@ describe("display and editing", () => {
     expect(parseQuantityInput(" ")).toBeNull();
     expect(parseQuantityInput("lots")).toBeUndefined();
     expect(parseQuantityInput("0")).toBeUndefined();
-  });
-
-  it("copies one checkbox line per item", () => {
-    expect(
-      shoppingListText([
-        { name: "garlic", quantity: 2, unit: "clove", checked: false },
-        { name: "salt", quantity: null, unit: null, checked: true },
-      ]),
-    ).toBe("☐ 2 cloves garlic\n☑ salt");
-  });
-});
-
-describe("aisleFor", () => {
-  it.each([
-    ["garlic", "Produce"],
-    ["eggplant", "Produce"],
-    ["whole milk", "Dairy"],
-    ["beef cheeks", "Meat & Fish"],
-    ["chicken stock", "Pantry"],
-    ["peanut butter", "Pantry"],
-    ["dragonfruit", "Other"],
-  ])("%s -> %s", (name, aisle) => {
-    expect(aisleFor(name)).toBe(aisle);
   });
 });

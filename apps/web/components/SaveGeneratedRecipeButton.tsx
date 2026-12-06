@@ -1,14 +1,17 @@
 "use client";
 
-// Save / unsave button for a generated recipe. If the user is signed out, the
-// recipe is parked in sessionStorage and the user is sent to sign in;
-// RecipeCreator finishes the save afterwards.
+// "Save to cookbook" for a generated recipe. Saving bookmarks it (it shows in
+// Cookbook > Recipes) and opens the cookbook chooser; tapping it again once
+// saved reopens the chooser, which can also remove the bookmark. If the user
+// is signed out, the recipe is parked in sessionStorage and the user is sent
+// to sign in; RecipeCreator finishes the save afterwards.
 
 import { useEffect, useState } from "react";
 import { signInToSaveGeneratedRecipe } from "../app/auth-actions";
 import { PENDING_RECIPE_KEY } from "../lib/saved-recipes";
-import type { OcrCandidate, Recipe } from "./RecipeCreator";
+import type { OcrCandidate, Recipe } from "../lib/create-jobs";
 import { BookmarkIcon } from "./icons";
+import CookbookChooser from "./cookbook/CookbookChooser";
 
 // Either generatedRecipeId (preferred) or the full recipe payload identifies
 // what to save.
@@ -37,6 +40,8 @@ export default function SaveGeneratedRecipeButton(props: Props) {
     "checking" | "ready" | "saving" | "removing" | "saved"
   >(props.generatedRecipeId ? "checking" : "ready");
   const [savedId, setSavedId] = useState<string | null>(null);
+  const [cookbookId, setCookbookId] = useState<string | null>(null);
+  const [chooserOpen, setChooserOpen] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
@@ -79,6 +84,11 @@ export default function SaveGeneratedRecipeButton(props: Props) {
             ? String(savedRecipe.id)
             : null,
         );
+        setCookbookId(
+          savedRecipe && typeof savedRecipe === "object" && "cookbookId" in savedRecipe && typeof savedRecipe.cookbookId === "string"
+            ? savedRecipe.cookbookId
+            : null,
+        );
         setStatus(savedRecipe ? "saved" : "ready");
       })
       .catch((caught: unknown) => {
@@ -96,16 +106,28 @@ export default function SaveGeneratedRecipeButton(props: Props) {
     };
   }, [props.generatedRecipeId]);
 
-  // Removes the bookmark if saved, otherwise saves it (redirecting to sign-in
-  // on 401). Notifies other components via the recipe-hub:saved-changed
-  // event.
+  // Saves the recipe, or opens the chooser when it is already saved.
+  // Changes are announced with the recipe-hub:saved-changed event.
   async function toggleSaved() {
     if (status === "checking" || status === "saving" || status === "removing") return;
     setError("");
     setMessage("");
 
     if (status === "saved" && savedId) {
-      setStatus("removing");
+      setChooserOpen(true);
+      return;
+    }
+
+    await save();
+  }
+
+  // Removes the bookmark (from the chooser).
+  async function remove() {
+    if (!savedId) return;
+    setChooserOpen(false);
+    setError("");
+    setMessage("");
+    setStatus("removing");
       try {
         const response = await fetch(
           `/api/recipes/saved/${encodeURIComponent(savedId)}`,
@@ -115,8 +137,9 @@ export default function SaveGeneratedRecipeButton(props: Props) {
           throw new Error("Unable to remove this recipe from Saved.");
         }
         setSavedId(null);
+        setCookbookId(null);
         setStatus("ready");
-        setMessage("Recipe removed from Saved.");
+        setMessage("Removed from your saved recipes.");
         window.dispatchEvent(new Event("recipe-hub:saved-changed"));
       } catch (caught) {
         setStatus("saved");
@@ -126,9 +149,10 @@ export default function SaveGeneratedRecipeButton(props: Props) {
             : "Unable to remove this recipe from Saved.",
         );
       }
-      return;
-    }
+  }
 
+  // Bookmarks the recipe, then opens the cookbook chooser.
+  async function save() {
     setStatus("saving");
 
     const payload = {
@@ -192,8 +216,10 @@ export default function SaveGeneratedRecipeButton(props: Props) {
       }
 
       setSavedId(result.savedRecipe.id);
+      setCookbookId(null);
       setStatus("saved");
-      setMessage("Saved to your cookbook.");
+      setMessage("Saved to your recipes.");
+      setChooserOpen(true);
       window.dispatchEvent(new Event("recipe-hub:saved-changed"));
     } catch (caught) {
       setStatus("ready");
@@ -212,7 +238,8 @@ export default function SaveGeneratedRecipeButton(props: Props) {
         onClick={() => void toggleSaved()}
         disabled={status === "checking" || status === "saving" || status === "removing"}
         aria-pressed={status === "saved"}
-        className="inline-flex h-[52px] w-full items-center justify-center gap-2 rounded-full bg-brand px-6 text-base font-bold text-white transition hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-70"
+        aria-haspopup={status === "saved" ? "dialog" : undefined}
+        className="inline-flex h-[52px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-full bg-brand px-4 text-base font-bold text-white transition hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-70"
       >
         <BookmarkIcon width={20} height={20} fill={status === "saved" ? "currentColor" : "none"} />
         {status === "checking"
@@ -222,26 +249,29 @@ export default function SaveGeneratedRecipeButton(props: Props) {
           : status === "removing"
             ? "Removing..."
             : status === "saved"
-              ? "Remove from cookbook"
+              ? "Saved"
               : "Save to cookbook"}
       </button>
-      {status === "saved" && savedId && (
-        <a
-          href={`/my-recipes/saved/${savedId}`}
-          className="mt-2 inline-flex min-h-11 items-center text-sm font-bold text-brand underline underline-offset-2"
-        >
-          View saved recipe
-        </a>
-      )}
-      {message && (
-        <p role="status" className="mt-2 text-sm text-ink-soft">
-          {message}
-        </p>
-      )}
+      <p role="status" className="sr-only">
+        {message}
+      </p>
       {error && (
-        <p role="alert" className="mt-2 text-sm font-medium text-red-700">
+        <p role="alert" className="mt-2 text-sm font-bold text-terracotta-dark">
           {error}
         </p>
+      )}
+      {savedId && (
+        <CookbookChooser
+          open={chooserOpen}
+          onClose={() => setChooserOpen(false)}
+          savedId={savedId}
+          cookbookId={cookbookId}
+          onFiled={(id, name) => {
+            setCookbookId(id);
+            setMessage(name ? `Added to ${name}.` : "Saved to your recipes.");
+          }}
+          onRemove={() => void remove()}
+        />
       )}
     </div>
   );

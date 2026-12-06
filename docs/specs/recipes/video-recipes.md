@@ -12,13 +12,16 @@ their account, and optionally share it with Explore.
 - `apps/web/app/api/recipes/` — source normalization, job submission/status,
   owner-only regeneration, created-recipe listing, bookmarks, publication,
   and public recipe reads.
-- `apps/web/components/RecipeCreator.tsx` — link-first submission, status
-  polling, cover preview, and save/publish actions.
+- `apps/web/components/RecipeCreator.tsx`,
+  `apps/web/components/create/` — link-first submission, the processing
+  screen (polling, cancel), the result and not-a-recipe screens.
 - `apps/web/components/explore/ExploreFeed.tsx`,
   `apps/web/components/cookbook/Cookbook.tsx`, and
-  `apps/web/app/recipe/[id]/page.tsx` — published Explore cards, the
-  account's created-recipe list (Cookbook → Transcribed), publication controls,
-  and recipe details.
+  `apps/web/app/recipe/[id]/page.tsx` — published Explore cards, saved
+  recipes, owner publication controls (`PublishToggle.tsx`), and recipe
+  details.
+- `packages/domain/src/recipe-validity.ts` — `RECIPE_MINIMUMS`,
+  `NOT_A_RECIPE`, `isRealRecipe`.
 - `apps/worker/src/index.ts` — idempotent extraction and cover storage jobs.
 - `packages/domain/src/` — URL/source validation, cache, ownership, bookmark,
   and publication queries.
@@ -102,11 +105,27 @@ their account, and optionally share it with Explore.
 - A generated recipe is stored once and can be bookmarked by multiple users.
   Bookmark writes are authenticated, owner-scoped, and idempotent. Removing a
   bookmark does not delete the generated recipe.
-- Cookbook → Saved lists the account's bookmarked recipes.
-  Its Transcribed list separately shows generated recipes owned by the account,
-  with owner-only publication and link-regeneration controls. Generated recipe
-  details preserve their complete extraction payload. Foreign and unknown
-  private recipes return 404.
+- Cookbook → Recipes lists the account's bookmarked recipes. The owner of a
+  link recipe publishes, unpublishes and regenerates it from its recipe page.
+  Generated recipe details preserve their complete extraction payload.
+  Foreign and unknown private recipes return 404.
+- **Not a recipe.** A result with fewer ingredients or steps than
+  `RECIPE_MINIMUMS` (one of each) is not a recipe. The worker ends the
+  job as failed with outcome `not_a_recipe` and the counts found (plus
+  whether there was a transcript) and stores no generated recipe; the job
+  status reports `not_a_recipe` with those counts. Saving (by id or by
+  payload) and publishing such a recipe are refused with 422
+  `{ error: { code: "NOT_A_RECIPE" } }` and nothing is written. A
+  regeneration that comes back empty leaves the existing recipe unchanged.
+- **Cancel.** `POST /api/recipes/jobs/:id/cancel` (the requesting account,
+  or a guest with the job's access token) fails a queued or processing job
+  with a "cancelled" message and deletes its uploaded video (204). A job
+  that is finished, someone else's or unknown is 404. A worker that finishes
+  a cancelled job drops its result.
+- **Uploaded videos are temporary.** The worker deletes a job's uploaded
+  video blob when the job ends, whatever the outcome (except on worker
+  shutdown, when the job is handed back and still needs it); only the cover
+  frame is kept. Retrying an upload means uploading it again.
 - Explore lists only published database recipes, provides search, and
   paginates results.
   Cards use the stored cover image or the compact cover-unavailable state.
@@ -138,10 +157,15 @@ their account, and optionally share it with Explore.
 | A user requests another user's private recipe | Return 404. |
 | A recipe owner publishes a link-based recipe | It becomes eligible for Explore; unpublishing removes it from public results. |
 | Cover extraction or blob storage is unavailable | Keep the recipe and display a compact cover-unavailable message; keep an existing cover on regeneration. |
+| Extraction finds 0 steps | Job status `not_a_recipe` with counts; no recipe stored. |
+| Save or publish a non-recipe | 422 `NOT_A_RECIPE`; nothing written. |
+| Cancel a processing upload job | 204; job failed; uploaded video deleted. |
 
 ## Verify
 - Run `pnpm test`, `pnpm typecheck`, `pnpm build`, and the recipe extraction
   Python tests.
+  `tests/recipe-validity.test.ts` and `tests/not-a-recipe.test.ts` cover the
+  minimums, a valid save, empty ingredients, empty steps and the error code.
 - Test URL normalization for supported long and short links, irrelevant query
   parameters, unsupported hosts, unsafe redirects, and malformed IDs; verify
   the SHA-256 values are deterministic.

@@ -97,6 +97,24 @@ afterEach(() => {
 });
 
 describe("POST /api/recipes/jobs", () => {
+  it.each([
+    "https://www.youtube.com/watch?v=abcdefghijk",
+    "https://www.instagram.com/reel/AbC123/",
+    "https://example.com/@cook/video/123",
+  ])("accepts TikTok links only (%s is refused, nothing queued)", async (url) => {
+    const response = await post(
+      new Request("http://localhost/api/recipes/jobs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      }),
+    );
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: { code: "UNSUPPORTED_URL" } });
+    expect(routeState.inspectVideoUrl).not.toHaveBeenCalled();
+    expect(routeState.enqueue).not.toHaveBeenCalled();
+  });
+
   it("queues a separate owner-scoped job instead of returning 404 for another user's private source", async () => {
     const sourceInfo = await domain.normalizeVideoUrl(
       `https://www.tiktok.com/@cook/video/${Date.now()}${process.pid}`,

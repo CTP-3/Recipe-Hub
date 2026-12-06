@@ -102,17 +102,24 @@ export default function OriginalVideoAttribution({
   return (
     <section
       aria-label="Original video"
-      className="flex items-center gap-3 rounded-[18px] border-[1.5px] border-line bg-paper px-3.5 py-3"
+      className="flex items-center gap-3 rounded-[22px] border-[1.5px] border-line bg-paper px-4 py-3.5"
     >
-      <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand text-white">
+      <span aria-hidden="true" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand text-white">
         <PlayIcon width={16} height={16} />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-bold leading-tight text-ink">Transcribed from {platformName}</p>
-        <p className="truncate text-xs text-ink-soft">
+        <p className="text-base font-bold leading-tight text-ink">Transcribed from {platformName}</p>
+        <p className={profileLink ? "text-sm text-ink-soft" : "truncate text-sm text-ink-soft"}>
           <span className="sr-only">Original video by </span>
           {profileLink ? (
-            <a href={profileLink} target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:underline">
+            // Padding with matching negative margin gives a 44px tap target
+            // without changing the card's height.
+            <a
+              href={profileLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="-my-[13px] block truncate py-[13px] underline-offset-2 hover:underline"
+            >
               {creatorLabel}
             </a>
           ) : (
@@ -126,7 +133,7 @@ export default function OriginalVideoAttribution({
           target="_blank"
           rel="noopener noreferrer"
           aria-label={`Original video on ${platformName} (opens in a new tab)`}
-          className="relative inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border-[1.5px] border-brand px-3.5 text-[13px] font-bold text-brand before:absolute before:-inset-1 hover:bg-sage-soft"
+          className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border-[1.5px] border-brand px-4 text-base font-bold text-brand hover:bg-sage-soft"
         >
           <LinkIcon width={15} height={15} />
           Original

@@ -1,8 +1,9 @@
 // POST /api/recipes/published/:recipeId { published } - the owner publishes
-// or unpublishes one of their link recipes.
+// or unpublishes one of their link recipes. Publishing something that is not
+// a recipe returns 422 NOT_A_RECIPE.
 
 import { currentUserId } from "@project/auth";
-import { publishGeneratedRecipe } from "@project/domain";
+import { NOT_A_RECIPE, publishGeneratedRecipe } from "@project/domain";
 
 // Builds the standard { error: { code, message } } JSON response.
 function errorResponse(code: string, message: string, status: number) {
@@ -37,6 +38,9 @@ export async function POST(
 
   try {
     const recipe = await publishGeneratedRecipe(userId, recipeId, body.published);
+    if (recipe === NOT_A_RECIPE) {
+      return errorResponse(NOT_A_RECIPE, "This doesn't look like a recipe, so it can't be published.", 422);
+    }
     if (!recipe) {
       return errorResponse("NOT_FOUND", "Recipe not found.", 404);
     }

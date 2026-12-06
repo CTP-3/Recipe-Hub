@@ -1,6 +1,7 @@
-// USDA nutrition lookups: validation, ingredient-name cleaning, the user's
-// saved ingredient -> USDA record choices (NutritionMapping, per user), and
-// the shared cache of USDA records (NutritionReference). The USDA API itself
+// USDA nutrition lookups: validation, ingredient-name cleaning, reading any
+// earlier saved ingredient -> USDA record choices (NutritionMapping, per user;
+// the app no longer creates them), and the shared cache of USDA records
+// (NutritionReference). The USDA API itself
 // is only called by the Python service. See docs/specs/recipes/nutrition-lookup.md.
 import { Prisma, prisma } from "@project/db";
 import { z } from "zod";
@@ -24,28 +25,6 @@ export function cleanIngredientName(raw: string): string | null {
   if (text.length < 2 || text.length > 160 || !/\p{L}/u.test(text)) return null;
   return text;
 }
-
-// An ingredient name from a request: cleaned, or rejected.
-const ingredientNameSchema = z
-  .string()
-  .max(400)
-  .transform((value, context) => {
-    const cleaned = cleanIngredientName(value);
-    if (cleaned === null) {
-      context.addIssue({ code: z.ZodIssueCode.custom, message: "Invalid ingredient name." });
-      return z.NEVER;
-    }
-    return cleaned;
-  });
-
-export const nutritionSearchSchema = z.object({
-  name: ingredientNameSchema,
-});
-
-export const nutritionConfirmSchema = z.object({
-  name: ingredientNameSchema,
-  fdcId: z.number().int().positive(),
-});
 
 // A whole recipe's ingredient names (at most 40), for the nutrition summary.
 export const nutritionRecipeSchema = z.object({
@@ -126,32 +105,6 @@ export async function findNutritionReference(fdcId: number) {
   return prisma.nutritionReference.findUnique({ where: { fdcId } });
 }
 
-// Saves the user's choice of an already-cached record for this ingredient.
-export async function linkExistingNutrition(
-  userId: string,
-  name: string,
-  fdcId: number,
-) {
-  const normalizedName = normalizeIngredientName(name);
-
-  return prisma.$transaction(async (tx) => {
-    const reference = await tx.nutritionReference.findUnique({ where: { fdcId } });
-    if (!reference) return null;
-
-    const mapping = await tx.nutritionMapping.upsert({
-      where: { userId_normalizedName: { userId, normalizedName } },
-      create: {
-        userId,
-        normalizedName,
-        nutritionReferenceId: reference.id,
-      },
-      update: { nutritionReferenceId: reference.id },
-    });
-
-    return { reference, mapping };
-  });
-}
-
 // Caches a USDA record (without linking it to any user). Used when the
 // recipe summary auto-picks USDA's best match: the record is shared, but it
 // becomes the user's choice only when they confirm it.
@@ -171,57 +124,5 @@ export async function cacheNutritionReference(food: NutritionFood) {
     where: { fdcId: food.fdcId },
     create: { fdcId: food.fdcId, source: "USDA", ...data },
     update: { ...data, fetchedAt: new Date() },
-  });
-}
-
-// Saves a freshly fetched USDA record and the user's choice of it.
-export async function saveNutritionSelection(
-  userId: string,
-  name: string,
-  food: NutritionFood,
-) {
-  const normalizedName = normalizeIngredientName(name);
-
-  return prisma.$transaction(async (tx) => {
-    const reference = await tx.nutritionReference.upsert({
-      where: { fdcId: food.fdcId },
-      create: {
-        fdcId: food.fdcId,
-        description: food.description,
-        dataType: food.dataType,
-        nutrients: food.nutrients as Prisma.InputJsonValue,
-        portions: food.portions as Prisma.InputJsonValue,
-        basisQuantity: food.basisQuantity,
-        basisUnit: food.basisUnit,
-        servingSize: food.servingSize,
-        servingSizeUnit: food.servingSizeUnit,
-        source: "USDA",
-        sourceRelease: food.sourceRelease,
-      },
-      update: {
-        description: food.description,
-        dataType: food.dataType,
-        nutrients: food.nutrients as Prisma.InputJsonValue,
-        portions: food.portions as Prisma.InputJsonValue,
-        basisQuantity: food.basisQuantity,
-        basisUnit: food.basisUnit,
-        servingSize: food.servingSize,
-        servingSizeUnit: food.servingSizeUnit,
-        sourceRelease: food.sourceRelease,
-        fetchedAt: new Date(),
-      },
-    });
-
-    const mapping = await tx.nutritionMapping.upsert({
-      where: { userId_normalizedName: { userId, normalizedName } },
-      create: {
-        userId,
-        normalizedName,
-        nutritionReferenceId: reference.id,
-      },
-      update: { nutritionReferenceId: reference.id },
-    });
-
-    return { reference, mapping };
   });
 }

@@ -1,10 +1,13 @@
 // /api/recipes/saved - the signed-in user's bookmarks. GET lists them; POST
 // saves one, either an existing generated recipe ({ generatedRecipeId }) or a
-// full recipe payload.
+// full recipe payload. Something that is not a recipe (fewer ingredients or
+// steps than RECIPE_MINIMUMS) is refused with 422 NOT_A_RECIPE and never stored.
 
 import { currentUserId } from "@project/auth";
 import {
+  isRealRecipe,
   listSavedRecipesForUser,
+  NOT_A_RECIPE,
   saveGeneratedRecipeForUser,
   saveRecipeForUser,
   savedRecipePayloadSchema,
@@ -15,6 +18,10 @@ import { totalMinutes } from "../../../../lib/recipe-minutes";
 function errorResponse(code: string, message: string, status: number) {
   return Response.json({ error: { code, message } }, { status });
 }
+
+// 422 for a recipe with fewer ingredients or steps than RECIPE_MINIMUMS.
+const notARecipe = () =>
+  errorResponse(NOT_A_RECIPE, "This doesn't look like a recipe, so it can't be saved.", 422);
 
 // Lists the user's bookmarks, merged with their generated recipe and
 // attribution, for the Saved tab.
@@ -54,7 +61,7 @@ export async function GET() {
           title: saved.title,
           sourceVideo: saved.sourceVideo,
           createdAt: saved.createdAt,
-          boardId: saved.boardId,
+          cookbookId: saved.cookbookId,
           recipeId:
             saved.generatedRecipe?.id ??
             (recipe &&
@@ -117,6 +124,7 @@ export async function POST(request: Request) {
         body.generatedRecipeId,
         accessToken,
       );
+      if (savedRecipe === NOT_A_RECIPE) return notARecipe();
       return savedRecipe
         ? Response.json({ savedRecipe }, { status: 201 })
         : errorResponse("NOT_FOUND", "Recipe not found.", 404);
@@ -130,6 +138,8 @@ export async function POST(request: Request) {
   if (!parsed.success) {
     return errorResponse("INVALID_RECIPE", "Recipe details are invalid.", 400);
   }
+  // Never store something that is not a recipe.
+  if (!isRealRecipe(parsed.data.recipe)) return notARecipe();
 
   try {
     const savedRecipe = await saveRecipeForUser(userId, parsed.data);

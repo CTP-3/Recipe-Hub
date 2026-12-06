@@ -5,15 +5,13 @@
 // - "feature" (Explore): the recipe name (two lines max) and time on the
 //   left, a 104x84 tile on the right with the cover photo, or dish art when
 //   there is none. The whole card links to the recipe.
-// - "compact" (Cookbook): a 56px tile on the left, the name, "45 min · from
-//   TikTok", and an optional `action` button on the right. The name link
+// - "compact" (Cookbook): a 56px tile on the left, the name, "45 min", and an
+//   optional `action` button on the right. The name link
 //   stretches over the row; `action` and `footer` sit above it.
 import Link from "next/link";
 import RecipeCoverImage from "./RecipeCoverImage";
 import { DISH_ART } from "./illustrations";
 import { ClockIcon } from "./icons";
-
-const PLATFORM_NAMES: Record<string, string> = { tiktok: "TikTok" };
 
 type RecipeCardProps = {
   recipe: {
@@ -22,7 +20,6 @@ type RecipeCardProps = {
     image: string | null;
     href?: string;
     totalMinutes?: number | null;
-    sourcePlatform?: string | null;
   };
   variant?: "feature" | "compact";
   // Position in the list; picks the tile colour and fallback art.
@@ -51,19 +48,17 @@ export default function RecipeCard({ recipe, variant = "feature", index = 0, act
   );
 
   if (variant === "compact") {
-    const platform = recipe.sourcePlatform ? PLATFORM_NAMES[recipe.sourcePlatform] ?? null : null;
-    const meta = [minutes ? `${minutes} min` : null, platform ? `from ${platform}` : null].filter(Boolean);
     return (
       <article className="relative rounded-[18px] border-[1.5px] border-line bg-paper py-2.5 pl-2.5 pr-3.5">
         <div className="flex items-center gap-3.5">
           {tile("h-14 w-14", "h-10 w-12")}
           <div className="min-w-0 flex-1">
-            <h3 className="truncate font-display text-base font-bold text-ink">
+            <h3 className="truncate font-display text-lg font-bold text-ink">
               <Link href={href} title={recipe.title} className="after:absolute after:inset-0 after:rounded-[18px]">
                 {recipe.title}
               </Link>
             </h3>
-            {meta.length > 0 && <p className="truncate text-xs text-ink-soft">{meta.join(" · ")}</p>}
+            {minutes && <p className="truncate text-sm text-ink-soft">{minutes} min</p>}
           </div>
           {action && <div className="relative z-10 shrink-0">{action}</div>}
         </div>

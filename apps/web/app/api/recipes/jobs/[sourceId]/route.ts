@@ -1,9 +1,14 @@
 // GET /api/recipes/jobs/:sourceId - status of one extraction job, polled by
-// the browser until it is READY or FAILED. Guests send their access token in
+// the browser until it is ready, failed or not_a_recipe. Guests send their access token in
 // the x-recipe-access-token header. Unknown or unreadable jobs return 404.
 
 import { currentUserId } from "@project/auth";
-import { getVideoRecipeJob, INTERRUPTED_MESSAGE } from "@project/domain";
+import {
+  CANCELLED_MESSAGE,
+  getVideoRecipeJob,
+  INTERRUPTED_MESSAGE,
+  REGENERATED_NOT_A_RECIPE_MESSAGE,
+} from "@project/domain";
 import {
   EXTRACTION_TIMEOUT_MESSAGE,
   EXTRACTION_UNAVAILABLE_MESSAGE,
@@ -22,6 +27,8 @@ const SAFE_EXTRACTION_ERRORS = new Set([
   EXTRACTION_TIMEOUT_MESSAGE,
   EXTRACTION_UNAVAILABLE_MESSAGE,
   INTERRUPTED_MESSAGE,
+  REGENERATED_NOT_A_RECIPE_MESSAGE,
+  CANCELLED_MESSAGE,
   "No supported video download was found.",
   "The video could not be inspected.",
   "The downloaded video is empty.",
@@ -79,9 +86,24 @@ export async function GET(
     );
     if (!source) return errorResponse("NOT_FOUND", "Recipe job not found.", 404);
 
+    // A video with no usable recipe ends as status "not_a_recipe" with the
+    // counts the result screen shows; nothing was stored as a recipe.
+    const notARecipe = source.outcome === "not_a_recipe";
+    const details =
+      notARecipe && source.outcomeDetails && typeof source.outcomeDetails === "object" && !Array.isArray(source.outcomeDetails)
+        ? (source.outcomeDetails as Record<string, unknown>)
+        : {};
     return Response.json({
       sourceId: source.id,
-      status: source.status.toLowerCase(),
+      status: notARecipe ? "not_a_recipe" : source.status.toLowerCase(),
+      sourceType: source.sourceType,
+      notARecipe: notARecipe
+        ? {
+            ingredients: typeof details.ingredients === "number" ? details.ingredients : 0,
+            steps: typeof details.steps === "number" ? details.steps : 0,
+            transcript: details.transcript === true,
+          }
+        : null,
       sourcePlatform: source.sourcePlatform ?? source.platform,
       sourceVideoUrl: source.sourceVideoUrl ?? source.canonicalUrl ?? source.originalUrl,
       sourceVideoId: source.sourceVideoId ?? source.videoId,
@@ -89,7 +111,9 @@ export async function GET(
       sourceCreatorName: source.sourceCreatorName,
       sourceCreatorProfileUrl: source.sourceCreatorProfileUrl,
       error:
-        source.status === "FAILED" ||
+        notARecipe
+          ? null
+          : source.status === "FAILED" ||
         (source.status === "READY" && source.errorMessage)
           ? publicExtractionError(source.errorMessage)
           : null,

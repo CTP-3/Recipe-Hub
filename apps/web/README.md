@@ -7,28 +7,35 @@ and the Account page, alongside its API routes and Client Components.
 
 ## Public surface
 
-The app is a mobile-first, phone-width column with a bottom navigation bar
-(Explore, Cookbook, Create, Account). See `docs/specs/app/mobile-shell.md`.
+The app is a mobile-first, responsive column with a bottom navigation bar
+(Explore, Cookbook, Create, Shop, Account) at every width. See
+`docs/specs/app/mobile-shell.md`.
 
 | Route | Method | Purpose |
 |---|---|---|
 | `/` | GET | Explore: published recipes, search and filter chips |
-| `/cookbook` | GET | Boards (default), Saved, Transcribed (`?tab=saved\|transcriptions`) |
+| `/cookbook`, `/cookbook/cookbooks` | GET | Cookbook: saved Recipes, and Cookbooks (book view) |
+| `/shop` | GET | Shopping list |
 | `/create` | GET | Make a recipe from a TikTok link or a video; share target (`?url=&text=&title=`) |
-| `/account` | GET | Google sign-in / sign-out and links to your recipes |
+| `/account`, `/login` | GET | Profile, Settings link and Log out; signed out, Continue with Google |
+| `/account/settings` | GET | Profile, units, default servings, delete account |
+| `/create/processing/:jobId` | GET | Job progress, cancel, result or "not a recipe" |
 | `/recipe/:id` | GET | Generated recipe detail (no bottom nav) |
 | `/my-recipes/saved/:id` | GET | Saved recipe detail |
 | `/explore`, `/home`, `/recipes/:id` | GET | Redirect to `/` / `/recipe/:id` (old links) |
 | `/upload`, `/my-recipes` | GET | Redirect to `/create` / `/cookbook` (old links) |
 | `/manifest.webmanifest`, `/icons/:size` | GET | PWA manifest (with `share_target`) and app icons |
-| `/api/boards`, `/api/boards/:id` | GET/POST/DELETE | Cookbook boards (signed in) |
+| `/api/cookbooks`, `/api/cookbooks/:id` | GET/POST/PATCH/DELETE | Cookbooks (signed in) |
+| `/api/shopping/*` | various | Shopping list (signed in) |
+| `/api/nutrition/recipe` | POST | USDA matches for a recipe's ingredients (signed in) |
+| `/api/account` | PATCH/DELETE | Account settings, delete account (signed in) |
 | `/api/recipes/*` | various | Recipe jobs, saved recipes, publishing, covers |
 | `/api/health` | GET | Health check — is the process alive? Can it reach the DB? |
 | `/api/auth/*` | GET/POST | Auth.js Google sign-in, callback, session, and sign-out handlers |
 | `/auth-test` | GET | Development-only Google sign-in test page |
 
 Sign-in starts from the Account tab (or `/api/auth/signin/google`). Saving,
-boards and publishing require a session; making a recipe does not. The
+cookbooks, the shopping list and publishing require a session; making a recipe does not. The
 development-only `/auth-test` page is available by direct URL but is not
 linked from navigation.
 

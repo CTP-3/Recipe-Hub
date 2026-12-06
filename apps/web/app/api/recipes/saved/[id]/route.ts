@@ -1,12 +1,12 @@
-// /api/recipes/saved/:id - read (GET), move to a board (PATCH { boardId }) or
+// /api/recipes/saved/:id - read (GET), move into a cookbook (PATCH { cookbookId }) or
 // remove (DELETE) one of the signed-in user's bookmarks. Someone else's
-// bookmark or board returns 404.
+// bookmark or cookbook returns 404.
 
 import { currentUserId } from "@project/auth";
 import {
   deleteSavedRecipeForUser,
   getSavedRecipeForUser,
-  moveSavedRecipeToBoard,
+  moveSavedRecipeToCookbook,
 } from "@project/domain";
 
 // Builds the standard { error: { code, message } } JSON response.
@@ -36,8 +36,8 @@ export async function GET(
   }
 }
 
-// Files the bookmark into one of the user's boards, or takes it out of any
-// board with { boardId: null }.
+// Files the bookmark into one of the user's cookbooks, or takes it out of
+// any cookbook with { cookbookId: null }.
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
@@ -55,23 +55,23 @@ export async function PATCH(
   if (
     !body ||
     typeof body !== "object" ||
-    !("boardId" in body) ||
-    (body.boardId !== null &&
-      (typeof body.boardId !== "string" || body.boardId.length > 100))
+    !("cookbookId" in body) ||
+    (body.cookbookId !== null &&
+      (typeof body.cookbookId !== "string" || body.cookbookId.length > 100))
   ) {
-    return errorResponse("INVALID_REQUEST", "Provide a board id or null.", 400);
+    return errorResponse("INVALID_REQUEST", "Provide a cookbook id or null.", 400);
   }
 
   const { id } = await params;
   try {
-    const moved = await moveSavedRecipeToBoard(
+    const moved = await moveSavedRecipeToCookbook(
       userId,
       id,
-      body.boardId as string | null,
+      body.cookbookId as string | null,
     );
     return moved
       ? Response.json({ savedRecipe: moved })
-      : errorResponse("NOT_FOUND", "Recipe or board not found.", 404);
+      : errorResponse("NOT_FOUND", "Recipe or cookbook not found.", 404);
   } catch (error) {
     console.error("Unable to move saved recipe:", error);
     return errorResponse("INTERNAL_ERROR", "Unable to move this recipe.", 500);

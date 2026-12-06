@@ -2,7 +2,7 @@
 // user's bookmarks in full. Someone else's bookmark shows 404.
 import { notFound } from "next/navigation";
 import { currentUserId } from "@project/auth";
-import { getSavedRecipeForUser, savedRecipePayloadSchema } from "@project/domain";
+import { getAccountSettings, getSavedRecipeForUser, savedRecipePayloadSchema } from "@project/domain";
 import OriginalVideoAttribution from "../../../../components/OriginalVideoAttribution";
 import RecipeDetail from "../../../../components/RecipeDetail";
 
@@ -19,7 +19,7 @@ export default async function SavedRecipePage({
   if (!userId) notFound();
 
   const { id } = await params;
-  const saved = await getSavedRecipeForUser(userId, id);
+  const [saved, settings] = await Promise.all([getSavedRecipeForUser(userId, id), getAccountSettings(userId)]);
   if (!saved) notFound();
 
   const generated = saved.generatedRecipe;
@@ -46,6 +46,7 @@ export default async function SavedRecipePage({
       backHref="/cookbook"
       backLabel="Back to Cookbook"
       signedIn
+      defaultServings={settings?.defaultServings ?? null}
       shoppingKey={generated?.id ?? `saved:${saved.id}`}
       attribution={
         source ? (

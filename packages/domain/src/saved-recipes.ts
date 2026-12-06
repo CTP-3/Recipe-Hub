@@ -177,7 +177,7 @@ export async function listSavedRecipesForUser(userId: string) {
       sourceVideo: true,
       createdAt: true,
       recipe: true,
-      boardId: true,
+      cookbookId: true,
       generatedRecipe: {
         select: {
           id: true,

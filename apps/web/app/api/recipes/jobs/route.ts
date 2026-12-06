@@ -149,6 +149,11 @@ async function submitLink(
       400,
     );
   }
+  // Only TikTok links are accepted for extraction (tiktok.com, vm./vt. short
+  // links and tiktok.com/t/); the parser knows other platforms for attribution.
+  if (normalized.platform !== "tiktok") {
+    return errorResponse("UNSUPPORTED_URL", "Only TikTok video links are supported.", 400);
+  }
 
   let result;
   try {
@@ -169,9 +174,8 @@ async function submitLink(
     let source = result.source;
     if (!source.sourceCreatorUsername) {
       try {
-        // Instagram metadata needs a paid provider call, so a cache hit skips it.
         const attribution =
-          normalized.platform === "instagram" || normalized.resolvedCreatorUsername
+          normalized.resolvedCreatorUsername
             ? redirectAttribution(normalized)
             : await fetchSourceCreatorMetadata(normalized.canonicalUrl);
         source = (await updateVideoSourceAttribution(source.id, attribution)) ?? source;
