@@ -45,15 +45,23 @@ def clean_ingredient_name(raw: str) -> str | None:
     return text
 
 
-def search_ingredient(ingredient_name: str) -> list[dict[str, Any]]:
-    """Return lightweight USDA candidates for an ingredient search."""
+# Enough candidates for the web app to score and choose from.
+SEARCH_PAGE_SIZE = 25
+
+
+def search_ingredient(
+    ingredient_name: str, data_types: list[str] | None = None
+) -> list[dict[str, Any]]:
+    """Return lightweight USDA candidates for an ingredient search, limited to
+    `data_types` (default: all of SEARCH_DATA_TYPES). Asking for generic
+    types alone keeps Branded results from crowding them out."""
     response = requests.post(
         f"{BASE_URL}/foods/search",
         headers={"X-Api-Key": _api_key()},
         json={
             "query": ingredient_name,
-            "pageSize": 8,
-            "dataType": SEARCH_DATA_TYPES,
+            "pageSize": SEARCH_PAGE_SIZE,
+            "dataType": [t for t in SEARCH_DATA_TYPES if t in (data_types or SEARCH_DATA_TYPES)],
         },
         timeout=30,
     )
@@ -82,17 +90,19 @@ def search_ingredient(ingredient_name: str) -> list[dict[str, Any]]:
 # requests per hour per key), keyed by the lower-cased name.
 SEARCH_CACHE_SECONDS = 24 * 60 * 60
 SEARCH_CACHE_MAX = 2000
-_search_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+_search_cache: dict[tuple[str, tuple[str, ...]], tuple[float, list[dict[str, Any]]]] = {}
 
 
-def cached_search_ingredient(ingredient_name: str) -> list[dict[str, Any]]:
+def cached_search_ingredient(
+    ingredient_name: str, data_types: list[str] | None = None
+) -> list[dict[str, Any]]:
     """search_ingredient with a bounded in-memory cache."""
-    key = ingredient_name.lower()
+    key = (ingredient_name.lower(), tuple(sorted(data_types or SEARCH_DATA_TYPES)))
     now = time.monotonic()
     hit = _search_cache.get(key)
     if hit and now - hit[0] < SEARCH_CACHE_SECONDS:
         return hit[1]
-    results = search_ingredient(ingredient_name)
+    results = search_ingredient(ingredient_name, data_types)
     if len(_search_cache) >= SEARCH_CACHE_MAX:
         _search_cache.pop(next(iter(_search_cache)))  # drop the oldest entry
     _search_cache[key] = (now, results)

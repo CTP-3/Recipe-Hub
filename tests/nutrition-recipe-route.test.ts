@@ -122,6 +122,43 @@ describe("POST /api/nutrition/recipe", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("asks for generic foods first and uses Branded only if none matches well", async () => {
+    fetchMock
+      .mockResolvedValueOnce(Response.json({ results: [{ fdcId: 3, description: "Mustard greens, raw", dataType: "SR Legacy" }] }))
+      .mockResolvedValueOnce(Response.json({ results: [{ fdcId: 4, description: "DIJON MUSTARD", dataType: "Branded" }] }))
+      .mockResolvedValueOnce(Response.json(reference(4, "DIJON MUSTARD")));
+    const body = await (await call({ names: ["dijon mustard"] })).json();
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body)).dataTypes).toEqual(["Foundation", "SR Legacy", "Survey (FNDDS)"]);
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body)).dataTypes).toEqual(["Branded"]);
+    expect(body.items[0]).toMatchObject({ source: "auto", food: { fdcId: 4 } });
+  });
+
+  it("reports no match rather than a poor one", async () => {
+    fetchMock
+      .mockResolvedValueOnce(Response.json({ results: [{ fdcId: 8, description: "Veggie burger, on bun", dataType: "Survey (FNDDS)" }] }))
+      .mockResolvedValueOnce(Response.json({ results: [] }));
+    const body = await (await call({ names: ["hamburger relish"] })).json();
+    expect(body.items[0]).toEqual({ name: "hamburger relish", source: "none", food: null });
+    expect(state.cacheNutritionReference).not.toHaveBeenCalled();
+  });
+
+  it("uses the pinned food for names that search badly", async () => {
+    fetchMock.mockResolvedValueOnce(Response.json(reference(173468, "Salt, table")));
+    const body = await (await call({ names: ["Salt"] })).json();
+    expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/nutrition\/foods\/173468$/);
+    expect(body.items[0]).toMatchObject({ source: "auto", food: { fdcId: 173468 } });
+  });
+
+  it("ignores a cached record that does not really match", async () => {
+    state.findNutritionMatch.mockResolvedValue({
+      type: "catalog",
+      candidates: [reference(9, "Peppers, sweet, green, cooked, boiled, drained, with salt")],
+    });
+    fetchMock.mockResolvedValue(Response.json({ results: [] }));
+    const body = await (await call({ names: ["sea foam salt"] })).json();
+    expect(body.items[0].food).toBeNull();
+  });
+
   it("looks a repeated ingredient up once", async () => {
     state.findNutritionMatch.mockResolvedValue({ type: "catalog", candidates: [reference(5, "Garlic, raw")] });
     const body = await (await call({ names: ["Garlic", "garlic "] })).json();

@@ -26,7 +26,7 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple
 from urllib.parse import urlsplit
 
 import requests
@@ -842,6 +842,10 @@ async def transcribe_panoscribe(video: UploadFile = File(...)):
 
 class NutritionSearchRequest(BaseModel):
     name: str = Field(min_length=2, max_length=160)
+    # Optional subset of USDA data types, e.g. ["Foundation", "SR Legacy"].
+    dataTypes: Optional[List[Literal["Foundation", "SR Legacy", "Survey (FNDDS)", "Branded"]]] = Field(
+        default=None, min_length=1, max_length=4
+    )
 
 
 @app.post("/nutrition/search")
@@ -852,7 +856,7 @@ def nutrition_search(request: NutritionSearchRequest):
         raise HTTPException(400, "Ingredient name must contain 2-160 characters, including a letter.")
 
     try:
-        return {"results": cached_search_ingredient(name)}
+        return {"results": cached_search_ingredient(name, request.dataTypes)}
     except RuntimeError as error:
         logger.warning("nutrition_unavailable reason=%s", error)
         raise HTTPException(503, "Nutrition lookup is not available right now.") from error

@@ -118,7 +118,16 @@ class NutritionRequestTests(unittest.TestCase):
         )
         self.assertEqual(post.call_args.kwargs["headers"]["X-Api-Key"], "test-key")
         self.assertNotIn("params", post.call_args.kwargs)
-        self.assertEqual(post.call_args.kwargs["json"]["pageSize"], 8)
+        self.assertEqual(post.call_args.kwargs["json"]["pageSize"], 25)
+        self.assertEqual(post.call_args.kwargs["json"]["dataType"], nutrition.SEARCH_DATA_TYPES)
+
+    @patch("nutrition.requests.post")
+    @patch.dict(os.environ, {"USDA_API_KEY": "test-key"})
+    def test_search_can_be_limited_to_generic_data_types(self, post):
+        post.return_value.json.return_value = {"foods": []}
+        post.return_value.raise_for_status.return_value = None
+        search_ingredient("mustard", ["SR Legacy", "Foundation"])
+        self.assertEqual(post.call_args.kwargs["json"]["dataType"], ["Foundation", "SR Legacy"])
 
     @patch("nutrition.requests.get")
     @patch.dict(os.environ, {"USDA_API_KEY": "test-key"})
@@ -146,7 +155,8 @@ class SearchCacheTests(unittest.TestCase):
         with patch("nutrition.search_ingredient", return_value=[{"fdcId": 1}]) as search:
             self.assertEqual(cached_search_ingredient("Olive Oil"), [{"fdcId": 1}])
             self.assertEqual(cached_search_ingredient("olive oil"), [{"fdcId": 1}])
-        self.assertEqual(search.call_count, 1)
+            cached_search_ingredient("olive oil", ["Branded"])
+        self.assertEqual(search.call_count, 2)
 
     def test_expired_entries_are_fetched_again(self):
         with patch("nutrition.search_ingredient", return_value=[]) as search:
