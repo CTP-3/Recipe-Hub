@@ -178,9 +178,17 @@ certificates automatically. The contract is in
 [docs/specs/deploy.md](docs/specs/deploy.md) and the decision in
 [ADR-0012](docs/adr/0012-own-server-compose-deploy.md).
 
+**Live:** <https://20-120-33-221.sslip.io> — VM static IP `20.120.33.221`.
+[sslip.io](https://sslip.io) resolves `20-120-33-221.sslip.io` to that IP, so
+no DNS setup is needed and Caddy gets the certificate automatically.
+
 **VM:** Ubuntu 24.04 LTS, x64 (not Arm), 4+ vCPUs, 8 GB RAM (e.g.
-Standard_D4s_v5 / B4ms), 64 GB disk, a static public IP, and a domain whose
-DNS A record points at that IP.
+Standard_D4s_v5 / B4ms), 64 GB disk, a static public IP, and a host name
+that resolves to it: either `<ip-with-dashes>.sslip.io` or your own domain
+with a DNS A record.
+
+The steps use `/opt/recipe-hub` as the checkout folder; it can be anywhere.
+Every `docker compose` command below runs from its `deploy/` folder.
 
 1. **Network security group:** allow inbound 22 (SSH, from your IP only),
    80 and 443 (TCP and UDP). Deny everything else. Docker bypasses `ufw`,
@@ -213,10 +221,13 @@ DNS A record points at that IP.
    cd /opt/recipe-hub/deploy
    cp .env.example .env && chmod 600 .env
    ```
-   Fill in every value (`openssl rand -hex 32` for `POSTGRES_PASSWORD`,
+   Fill in every value (`SITE_ADDRESS=20-120-33-221.sslip.io` — the host
+   name only, no `https://`; `openssl rand -hex 32` for `POSTGRES_PASSWORD`,
    `openssl rand -base64 32` for `AUTH_SECRET`; `PANOSCRIBE_IMAGE` from
    step 4; `ADMIN_EMAILS` for who may unpublish). In Google Cloud Console
-   add the redirect URI `https://<your domain>/api/auth/callback/google`.
+   the OAuth client's authorized redirect URI must be exactly
+   `https://<SITE_ADDRESS>/api/auth/callback/google` (live:
+   `https://20-120-33-221.sslip.io/api/auth/callback/google`).
    A missing required value stops `docker compose` with its name.
 6. **Start:**
    ```sh
@@ -225,13 +236,14 @@ DNS A record points at that IP.
    ```
    Migrations run automatically (the `migrate` service) before the web app
    and worker start; each migration is one transaction.
-7. **Check:** `curl -I https://<your domain>/api/health` returns 200, and
-   from another machine only 80 and 443 answer (`nmap -Pn <your domain>`).
+7. **Check:** `curl -I https://<SITE_ADDRESS>/api/health` returns 200, and
+   from another machine only 80 and 443 answer (`nmap -Pn <SITE_ADDRESS>`).
 
-**Update:**
+**Update** (from your checkout, e.g. `/opt/recipe-hub`):
 ```sh
-cd /opt/recipe-hub && git fetch && git checkout <new tag or commit>
+git fetch && git checkout <new tag or commit>
 cd deploy
+mkdir -p ~/backups
 docker compose exec -T postgres pg_dump -U recipehub -Fc recipehub > ~/backups/recipehub-pre-update-$(date +%F).dump
 docker compose up -d --build
 ```
@@ -247,9 +259,11 @@ against, restore the backup taken before the update (below) first.
 keeps at most 5 × 10 MB of JSON logs under `/var/lib/docker/containers/`.
 
 **Backups:** the data lives in the `postgres-data` and `azurite-data`
-volumes. Database dump (run nightly from cron, and before every update):
+volumes. Database dump (run nightly from cron, and before every update),
+from the `deploy/` folder of your checkout, wherever it is:
 ```sh
-cd /opt/recipe-hub/deploy
+cd <checkout>/deploy        # e.g. /opt/recipe-hub/deploy
+mkdir -p ~/backups
 docker compose exec -T postgres pg_dump -U recipehub -Fc recipehub > ~/backups/recipehub-$(date +%F).dump
 ```
 Restore into a running stack:
