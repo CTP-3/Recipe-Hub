@@ -266,6 +266,18 @@ cd <checkout>/deploy        # e.g. /opt/recipe-hub/deploy
 mkdir -p ~/backups
 docker compose exec -T postgres pg_dump -U recipehub -Fc recipehub > ~/backups/recipehub-$(date +%F).dump
 ```
+Nightly, as the user that runs Docker: `crontab -e` and add one line (put
+your checkout path in place of `/opt/recipe-hub`; cron needs `%` escaped as
+`\%`). It dumps at 03:15 server time, writes to a temporary file first so a
+failed dump never looks like a good one, and only then deletes dumps older
+than 14 days:
+```cron
+15 3 * * * cd /opt/recipe-hub/deploy && mkdir -p "$HOME/backups" && docker compose exec -T postgres pg_dump -U recipehub -Fc recipehub > "$HOME/backups/recipehub.tmp" && mv "$HOME/backups/recipehub.tmp" "$HOME/backups/recipehub-$(date +\%F).dump" && find "$HOME/backups" -name 'recipehub-*.dump' -mtime +13 -delete
+```
+Check it ran with `ls -lt ~/backups | head`. The pruning also removes
+`recipehub-pre-update-*` and `recipehub-pre-rename-*` dumps older than 14 days;
+copy any you want to keep off the VM first.
+
 Restore into a running stack:
 ```sh
 docker compose stop web worker
