@@ -145,8 +145,9 @@ Verified on a local Mac with the live services: TikTok link extraction, reuse of
 an earlier recipe, video upload, creator attribution, cover images, persistence
 across restarts, and recovery after the worker is killed.
 
-Only TikTok links are offered in the app. Not yet verified live: the browser
-flow of signing in, saving, and automatic publishing to Explore, which has
+Only TikTok links are offered in the app. Checked by hand on the live site
+(<https://20-120-33-221.sslip.io>) on 2026-12-06: signing in, saving to the
+cookbook, and the shopping list. Automatic publishing to Explore has
 automated tests only.
 
 AI-generated amounts and times can be wrong; check them against the video.
