@@ -278,7 +278,7 @@ export default function RecipeDetail({
       {attribution}
 
       <section aria-labelledby="ingredients-heading">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
           <h2 id="ingredients-heading" className="font-display text-[1.75rem] font-bold">
             Ingredients
           </h2>
