@@ -187,11 +187,14 @@ async function submitLink(
   try {
     normalized = await normalizeVideoUrl(url);
   } catch (error) {
-    return errorResponse(
-      "UNSUPPORTED_URL",
-      error instanceof Error ? error.message : "The video URL is not supported.",
-      400,
-    );
+    // The parser's own messages ("The TikTok short link did not resolve to a
+    // video.") are shown; its every-platform message and unexpected errors
+    // (a failed fetch) become the TikTok-only one.
+    const message =
+      error instanceof Error && error.constructor === Error && !/YouTube|Instagram/.test(error.message)
+        ? error.message
+        : "Only TikTok video links are supported.";
+    return errorResponse("UNSUPPORTED_URL", message, 400);
   }
   // Only TikTok links are accepted for extraction (tiktok.com, vm./vt. short
   // links and tiktok.com/t/); the parser knows other platforms for attribution.

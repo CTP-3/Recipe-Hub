@@ -102,6 +102,9 @@ describe("POST /api/recipes/jobs", () => {
     "https://www.youtube.com/watch?v=abcdefghijk",
     "https://www.instagram.com/reel/AbC123/",
     "https://example.com/@cook/video/123",
+    "http://127.0.0.1:5433/",
+    "https://169.254.169.254/latest/meta-data/",
+    "https://tiktok.com.evil.example/@a/video/1",
   ])("accepts TikTok links only (%s is refused, nothing queued)", async (url) => {
     const response = await post(
       new Request("http://localhost/api/recipes/jobs", {
@@ -111,7 +114,9 @@ describe("POST /api/recipes/jobs", () => {
       }),
     );
     expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({ error: { code: "UNSUPPORTED_URL" } });
+    expect(await response.json()).toMatchObject({
+      error: { code: "UNSUPPORTED_URL", message: "Only TikTok video links are supported." },
+    });
     expect(routeState.inspectVideoUrl).not.toHaveBeenCalled();
     expect(routeState.enqueue).not.toHaveBeenCalled();
   });
