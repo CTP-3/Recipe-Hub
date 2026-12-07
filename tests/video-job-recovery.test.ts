@@ -1,3 +1,7 @@
+// Video job lifecycle edge cases: one shared recipe per video, recovering
+// jobs a worker abandoned, worker retry rules, and provider metadata. Runs
+// against an in-memory PGlite database.
+
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { runExtractionWithRetry } from "../apps/worker/src/extraction-retry";
 import { fetchSourceCreatorMetadata, getDownloadableVideo } from "../apps/web/lib/inspect-video";
@@ -16,11 +20,13 @@ beforeAll(async () => {
   for (const id of [userId, otherId]) await prisma.user.create({ data: { id } });
 }, 30_000);
 
+// A fresh, unique TikTok video for each test.
 async function video() {
   sequence += 1;
   return domain.normalizeVideoUrl(`https://www.tiktok.com/@cook/video/99000${sequence}`);
 }
 
+// Submits a video as a user (or as a guest when requestedById is null).
 async function submit(
   info: Awaited<ReturnType<typeof video>>,
   requestedById: string | null,
@@ -29,14 +35,16 @@ async function submit(
   return domain.createOrReuseVideoSource({ ...info, requestedById, accessToken });
 }
 
+// Simulates the worker finishing the job with a tiny recipe.
 async function finish(id: string) {
   await domain.markVideoSourceProcessing(id);
   return domain.completeVideoSource(id, {
-    recipe: { title: "Meatloaf", ingredients: [], instructions: ["Bake."] },
+    recipe: { title: "Meatloaf", ingredients: ["1 lb beef"], instructions: ["Bake."] },
     coverImageKey: `${id}/cover.jpg`,
   });
 }
 
+// Backdates a job's last status change by `ms` to make it look stale.
 const age = (id: string, ms: number) =>
   prisma.videoSource.update({
     where: { id },
@@ -44,55 +52,26 @@ const age = (id: string, ms: number) =>
   });
 
 describe("reusing finished extractions", () => {
-  it("gives another guest and a signed-in user their own copy of a guest extraction", async () => {
+  it("gives every later guest and user the same recipe, without copies", async () => {
     const info = await video();
     const guest = await submit(info, null);
     const original = await finish(guest.source.id);
 
-    for (const requester of [null, userId]) {
+    for (const requester of [null, userId, otherId]) {
       const reused = await submit(info, requester);
-      expect(reused.shouldQueue).toBe(false);
-      expect(reused.source.status).toBe("READY");
-      expect(reused.source.id).not.toBe(guest.source.id);
-      expect(reused.source.generatedRecipe).toMatchObject({
-        title: "Meatloaf",
-        ownerId: requester,
-        visibility: "PRIVATE",
-      });
+      expect(reused).toMatchObject({ kind: "already_made", shouldQueue: false });
+      expect(reused.source.id).toBe(guest.source.id);
+      expect(reused.source.generatedRecipe?.id).toBe(original.id);
     }
-    await expect(
-      prisma.generatedRecipe.findUniqueOrThrow({ where: { id: original.id } }),
-    ).resolves.toMatchObject({ ownerId: null });
+    await expect(prisma.generatedRecipe.count({ where: { title: "Meatloaf", videoSource: { videoId: info.videoId } } })).resolves.toBe(1);
   });
 
-  it("never copies a recipe that belongs to an account", async () => {
+  it("answers a known not-a-recipe video without queueing it", async () => {
     const info = await video();
-    const owned = await submit(info, userId);
-    await finish(owned.source.id);
-    await expect(submit(info, otherId)).resolves.toMatchObject({ shouldQueue: true });
-    await expect(submit(info, null)).resolves.toMatchObject({ shouldQueue: true });
-  });
-
-  it("returns a recipe the user claimed from a guest session", async () => {
-    const info = await video();
-    const token = domain.createVideoAccessToken();
-    const guest = await submit(info, null, token);
-    const recipe = await finish(guest.source.id);
-    await domain.saveGeneratedRecipeForUser(userId, recipe.id, token);
-    const again = await submit(info, userId);
-    expect(again).toMatchObject({ shouldQueue: false, source: { id: guest.source.id } });
-  });
-
-  it("lets the worker finish a second guest's queued job without extracting again", async () => {
-    const info = await video();
-    const first = await submit(info, null);
-    const second = await submit(info, null);
-    expect(second.shouldQueue).toBe(true);
-    await finish(first.source.id);
-    await domain.markVideoSourceProcessing(second.source.id);
-    await expect(
-      domain.completeFromGuestExtraction(second.source.id),
-    ).resolves.toMatchObject({ status: "READY" });
+    const job = await submit(info, userId);
+    await domain.markVideoSourceProcessing(job.source.id);
+    await domain.markVideoSourceNotARecipe(job.source.id, { ingredients: 0, steps: 0, transcript: false });
+    await expect(submit(info, otherId)).resolves.toMatchObject({ kind: "not_a_recipe", shouldQueue: false });
   });
 });
 
@@ -132,14 +111,13 @@ describe("recovering interrupted jobs", () => {
     });
   });
 
-  it("keeps an existing recipe usable when regeneration fails", async () => {
+  it("never moves a finished recipe back to failed", async () => {
     const job = await submit(await video(), userId);
     await finish(job.source.id);
-    await domain.queueRecipeRegeneration(userId, job.source.id);
     await domain.failVideoSource(job.source.id, "Video download failed.");
     await expect(domain.getVideoSourceForWorker(job.source.id)).resolves.toMatchObject({
       status: "READY",
-      errorMessage: "Video download failed.",
+      errorMessage: null,
     });
   });
 });

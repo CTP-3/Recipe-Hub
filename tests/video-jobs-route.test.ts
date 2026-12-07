@@ -1,3 +1,9 @@
+// POST /api/recipes/jobs and GET /api/recipes/jobs/:sourceId end to end:
+// links and uploads, one shared job per video (already made, attach to a
+// running job), the new-recipes limit, guest access tokens, and safe error
+// messages. Runs on in-memory PGlite with the queue and video provider
+// mocked.
+
 import {
   afterEach,
   beforeAll,
@@ -92,105 +98,111 @@ afterEach(() => {
 });
 
 describe("POST /api/recipes/jobs", () => {
-  it("queues a separate owner-scoped job instead of returning 404 for another user's private source", async () => {
+  it.each([
+    "https://www.youtube.com/watch?v=abcdefghijk",
+    "https://www.instagram.com/reel/AbC123/",
+    "https://example.com/@cook/video/123",
+    "http://127.0.0.1:5433/",
+    "https://169.254.169.254/latest/meta-data/",
+    "https://tiktok.com.evil.example/@a/video/1",
+  ])("accepts TikTok links only (%s is refused, nothing queued)", async (url) => {
+    const response = await post(
+      new Request("http://localhost/api/recipes/jobs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      }),
+    );
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: { code: "UNSUPPORTED_URL", message: "Only TikTok video links are supported." },
+    });
+    expect(routeState.inspectVideoUrl).not.toHaveBeenCalled();
+    expect(routeState.enqueue).not.toHaveBeenCalled();
+  });
+
+  const submitUrl = (url: string, headers: Record<string, string> = {}) =>
+    post(
+      new Request("http://localhost/api/recipes/jobs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify({ url }),
+      }),
+    );
+
+  it("answers a video someone already made as already_made, without inspecting or queueing", async () => {
     const sourceInfo = await domain.normalizeVideoUrl(
       `https://www.tiktok.com/@cook/video/${Date.now()}${process.pid}`,
     );
-    const privateSource = await domain.createOrReuseVideoSource({
+    const made = await domain.createOrReuseVideoSource({
       ...sourceInfo,
       requestedById: ownerId,
       accessToken: domain.createVideoAccessToken(),
     });
-    await domain.markVideoSourceProcessing(privateSource.source.id);
-    await domain.completeVideoSource(privateSource.source.id, {
-      recipe: {
-        title: "Private recipe",
-        ingredients: [],
-        instructions: ["Cook."],
-      },
+    await domain.markVideoSourceProcessing(made.source.id);
+    const recipe = await domain.completeVideoSource(made.source.id, {
+      recipe: { title: "Shared recipe", ingredients: ["1 egg"], instructions: ["Cook."] },
     });
 
-    const response = await post(
-      new Request("http://localhost/api/recipes/jobs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: sourceInfo.originalUrl }),
-      }),
-    );
-    const body: unknown = await response.json();
-
-    expect(response.status).toBe(202);
-    expect(body).toMatchObject({ status: "queued", queued: true });
-    expect(body).toHaveProperty("sourceId");
-    if (
-      !body ||
-      typeof body !== "object" ||
-      !("sourceId" in body) ||
-      typeof body.sourceId !== "string"
-    ) {
-      throw new Error("Recipe job response did not contain a source ID.");
+    for (const userId of [requesterId, null]) {
+      routeState.userId = userId;
+      const response = await submitUrl(`${sourceInfo.originalUrl}?is_from_webapp=1&sender_device=pc`);
+      const body = await response.json();
+      expect(response.status).toBe(200);
+      expect(body).toMatchObject({
+        kind: "already_made",
+        sourceId: made.source.id,
+        status: "ready",
+        recipe: { id: recipe.id, visibility: "public" },
+      });
     }
-    expect(body.sourceId).not.toBe(privateSource.source.id);
-    expect(routeState.inspectVideoUrl).toHaveBeenCalledWith(
-      sourceInfo.canonicalUrl,
-    );
-    expect(routeState.enqueue).toHaveBeenCalledWith("recipe.extraction", {
-      sourceId: body.sourceId,
-      downloadUrl: "https://edge-api-v3.smvd.xyz/rproxy/video",
-      description: "video",
-    });
+    expect(routeState.inspectVideoUrl).not.toHaveBeenCalled();
+    expect(routeState.enqueue).not.toHaveBeenCalled();
   });
 
-  it("creates a token-scoped guest extraction job when a private source already exists", async () => {
+  it("attaches a second user to a job already in progress", async () => {
     const sourceInfo = await domain.normalizeVideoUrl(
       `https://www.tiktok.com/@cook/video/${Date.now()}${process.pid}77`,
     );
-    const privateSource = await domain.createOrReuseVideoSource({
+    const running = await domain.createOrReuseVideoSource({
       ...sourceInfo,
       requestedById: ownerId,
       accessToken: domain.createVideoAccessToken(),
     });
-    await domain.markVideoSourceProcessing(privateSource.source.id);
-    await domain.completeVideoSource(privateSource.source.id, {
-      recipe: {
-        title: "Owner-only recipe",
-        ingredients: [],
-        instructions: ["Cook."],
-      },
-    });
+    await domain.markVideoSourceProcessing(running.source.id);
     routeState.userId = null;
 
-    const response = await post(
-      new Request("http://localhost/api/recipes/jobs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: sourceInfo.originalUrl }),
-      }),
-    );
-    const body: unknown = await response.json();
-
+    const response = await submitUrl(sourceInfo.originalUrl);
+    const body = await response.json();
     expect(response.status).toBe(202);
-    expect(body).toMatchObject({ status: "queued", queued: true });
-    expect(body).toHaveProperty("sourceId");
-    if (
-      !body ||
-      typeof body !== "object" ||
-      !("sourceId" in body) ||
-      typeof body.sourceId !== "string"
-    ) {
-      throw new Error("Recipe job response did not contain a source ID.");
-    }
-    const guestSource = await domain.getVideoSourceForWorker(body.sourceId);
-    expect(guestSource).toMatchObject({ requestedById: null, status: "QUEUED" });
-    expect(guestSource?.id).not.toBe(privateSource.source.id);
-    expect(routeState.inspectVideoUrl).toHaveBeenCalledWith(
-      sourceInfo.canonicalUrl,
-    );
-    expect(routeState.enqueue).toHaveBeenCalledWith("recipe.extraction", {
-      sourceId: body.sourceId,
-      downloadUrl: "https://edge-api-v3.smvd.xyz/rproxy/video",
-      description: "video",
+    expect(body).toMatchObject({ kind: "in_progress", sourceId: running.source.id, status: "processing" });
+    expect(routeState.enqueue).not.toHaveBeenCalled();
+
+    // The attached guest can poll the shared job.
+    const status = await getStatus(new Request(`http://localhost/api/recipes/jobs/${running.source.id}`), {
+      params: Promise.resolve({ sourceId: running.source.id }),
     });
+    expect(status.status).toBe(200);
+    expect(await status.json()).toMatchObject({ status: "processing", available: true });
+  });
+
+  it("limits new recipes per account per day, but still answers known videos", async () => {
+    const limitedUser = `video-job-limited-${process.pid}`;
+    await prisma.user.upsert({ where: { id: limitedUser }, create: { id: limitedUser }, update: {} });
+    const base = `${Date.now()}${process.pid}`;
+    for (let index = 0; index < 20; index += 1) {
+      const info = await domain.normalizeVideoUrl(`https://www.tiktok.com/@cook/video/${base}${String(index).padStart(2, "0")}`);
+      await domain.createOrReuseVideoSource({ ...info, requestedById: limitedUser, accessToken: domain.createVideoAccessToken() });
+    }
+    routeState.userId = limitedUser;
+    const blocked = await submitUrl(`https://www.tiktok.com/@cook/video/${base}99`);
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get("Retry-After")).toBeTruthy();
+    expect(await blocked.json()).toMatchObject({ error: { code: "RATE_LIMITED" } });
+
+    const known = await submitUrl(`https://www.tiktok.com/@cook/video/${base}00`);
+    expect(known.status).toBe(202);
+    expect(await known.json()).toMatchObject({ kind: "in_progress" });
   });
 
   it("returns an explicit unavailable-video error instead of a recipe-not-found error", async () => {

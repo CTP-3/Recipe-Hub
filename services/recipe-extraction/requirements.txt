@@ -1,6 +1,9 @@
-fastapi
-python-multipart
-requests
-uvicorn
-openai
-python-dotenv
+fastapi==0.128.8
+python-multipart==0.0.31
+requests==2.33.0
+uvicorn==0.39.0
+openai==2.48.0
+python-dotenv==1.2.2
+# Transitive, pinned to security-patched releases (pip-audit).
+urllib3==2.8.0
+anyio==4.14.2

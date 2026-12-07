@@ -1,3 +1,6 @@
+// Video URL validation shared by the browser and server, and the per-platform
+// provider endpoints used by inspectVideoUrl.
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   isSupportedVideoUrl,

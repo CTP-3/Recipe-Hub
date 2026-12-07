@@ -1,4 +1,19 @@
-"""Recipe Hub video-to-recipe extraction service."""
+"""Recipe Hub video-to-recipe extraction service (FastAPI, port 8001).
+
+Pipeline for one video: save or download it into SHARED_DIR -> Panoscribe
+transcribes speech and reads on-screen text -> the Classroom AI model turns
+that evidence (plus the post caption) into recipe JSON -> the JSON is
+validated and mapped to the shape the web app stores. A cover frame is also
+grabbed with ffmpeg. Called by the Node worker through
+packages/services/src/recipe-extraction.ts.
+
+Settings come from services/recipe-extraction/.env: CLASSROOM_AI_URL,
+CLASSROOM_AI_KEY, USDA_API_KEY, and optionally PANOSCRIBE_URL, SHARED_DIR,
+PANOSCRIBE_SHARED_DIR, CORS_ALLOWED_ORIGINS, MAX_VIDEO_SECONDS,
+RATE_LIMIT_EXTRACT_PER_MINUTE, RATE_LIMIT_NUTRITION_PER_MINUTE,
+SHARED_VIDEO_MAX_AGE_SECONDS, ENABLE_API_DOCS (see .env.example).
+Hardening helpers live in security.py.
+"""
 
 import json
 import logging
@@ -9,17 +24,31 @@ import base64
 import subprocess
 import time
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple
 from urllib.parse import urlsplit
 
 import requests
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from openai import OpenAI, OpenAIError
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-app = FastAPI(title="Recipe Hub Extraction API")
+from quantity import split_quantity_unit
+from nutrition import cached_search_ingredient, clean_ingredient_name, get_food_details
+from security import (
+    MAX_OCR_TEXT_CHARS,
+    MAX_TRANSCRIPT_CHARS,
+    RateLimiter,
+    assert_public_host,
+    env_int,
+    sanitize_text,
+    start_sweeper,
+    video_duration_seconds,
+)
 
 MAX_UPLOAD_SIZE = 25 * 1024 * 1024
 MAX_LINK_VIDEO_SIZE = 250 * 1024 * 1024
@@ -31,12 +60,18 @@ LINK_VIDEO_TOO_LARGE_DETAIL = (
 )
 
 def configured_shared_dir(value: Optional[str] = None) -> Path:
+    """Folder where videos are written so Panoscribe can read them; defaults to
+    ./shared-videos next to this file.
+    """
     if value:
         return Path(value)
     return Path(__file__).resolve().parent / "shared-videos"
 
 
 def configured_panoscribe_url(value: Optional[str] = None) -> str:
+    """Panoscribe base URL without a trailing slash; defaults to the local
+    Docker container on port 9000.
+    """
     return (value or "http://127.0.0.1:9000").rstrip("/")
 
 
@@ -49,6 +84,82 @@ MODEL_TIMEOUT_SECONDS = 120.0
 MAX_RECIPE_TOKENS = 4_096
 
 logger = logging.getLogger(__name__)
+
+# Longest video accepted, by duration (uploads and links).
+MAX_VIDEO_SECONDS = env_int("MAX_VIDEO_SECONDS", 600)
+# Files in SHARED_DIR older than this are abandoned (every job deletes its own
+# file when it ends) and are removed by the sweeper, which runs every
+# SHARED_VIDEO_SWEEP_INTERVAL_SECONDS.
+SHARED_VIDEO_MAX_AGE_SECONDS = env_int("SHARED_VIDEO_MAX_AGE_SECONDS", 3600)
+SHARED_VIDEO_SWEEP_INTERVAL_SECONDS = env_int("SHARED_VIDEO_SWEEP_INTERVAL_SECONDS", 600)
+EXTRACT_PATHS = {"/extract", "/extract-link", "/transcribe-panoscribe"}
+extract_limiter = RateLimiter(env_int("RATE_LIMIT_EXTRACT_PER_MINUTE", 30), 60)
+nutrition_limiter = RateLimiter(env_int("RATE_LIMIT_NUTRITION_PER_MINUTE", 600), 60)
+FRIENDLY_SERVER_ERROR = "The recipe service had a problem. Please try again."
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """Sweeps abandoned videos from SHARED_DIR while the service runs."""
+    SHARED_DIR.mkdir(parents=True, exist_ok=True)
+    stop = start_sweeper(SHARED_DIR, SHARED_VIDEO_MAX_AGE_SECONDS, SHARED_VIDEO_SWEEP_INTERVAL_SECONDS)
+    try:
+        yield
+    finally:
+        stop.set()
+
+
+_docs = os.getenv("ENABLE_API_DOCS") == "1"
+app = FastAPI(
+    title="Recipe Hub Extraction API",
+    lifespan=lifespan,
+    docs_url="/docs" if _docs else None,
+    redoc_url=None,
+    openapi_url="/openapi.json" if _docs else None,
+)
+
+# Browsers never need this service (the web app and worker call it from the
+# server), so no origin is allowed unless CORS_ALLOWED_ORIGINS lists some.
+CORS_ALLOWED_ORIGINS = [
+    origin.strip() for origin in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",") if origin.strip()
+]
+if CORS_ALLOWED_ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=CORS_ALLOWED_ORIGINS,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type"],
+    )
+
+
+@app.middleware("http")
+async def rate_limit(request: Request, call_next):
+    """Per-IP limits: extraction endpoints and USDA lookups separately. The
+    key is the connecting address; this service is never behind a proxy that
+    could vouch for X-Forwarded-For."""
+    path = request.url.path
+    limiter = (
+        extract_limiter
+        if request.method == "POST" and path in EXTRACT_PATHS
+        else nutrition_limiter if path.startswith("/nutrition/") else None
+    )
+    if limiter is not None:
+        retry_after = limiter.hit(request.client.host if request.client else "unknown")
+        if retry_after is not None:
+            return JSONResponse(
+                {"detail": "Too many requests. Please try again shortly."},
+                status_code=429,
+                headers={"Retry-After": str(retry_after)},
+            )
+    return await call_next(request)
+
+
+@app.exception_handler(Exception)
+async def unexpected_error(_: Request, error: Exception):
+    """Anything unhandled: log the type, return a friendly message, never a
+    stack trace."""
+    logger.error("unhandled_error type=%s", type(error).__name__)
+    return JSONResponse({"detail": FRIENDLY_SERVER_ERROR}, status_code=500)
 
 RECIPE_JSON_SCHEMA = {
     "name": "recipe",
@@ -148,11 +259,33 @@ class LinkExtractionRequest(BaseModel):
 
 
 @app.get("/health")
+@app.get("/healthz")
 def health():
+    """Liveness check (used by the container healthcheck)."""
     return {"status": "ok", "service": "recipe-extraction"}
 
 
+def check_video_length(path: Path) -> None:
+    """Refuses files that are not readable videos or run longer than
+    MAX_VIDEO_SECONDS. Skipped only when ffprobe is not installed."""
+    try:
+        duration = video_duration_seconds(path)
+    except ValueError as error:
+        raise HTTPException(415, "The file is not a readable video.") from error
+    if duration is None:
+        logger.warning("video_length_unchecked reason=ffprobe_missing")
+        return
+    if duration > MAX_VIDEO_SECONDS:
+        minutes = MAX_VIDEO_SECONDS // 60
+        raise HTTPException(413, f"Videos can be at most {minutes} minutes long.")
+
+
 def transcribe_with_panoscribe(path: Path) -> dict:
+    """Submits the video to Panoscribe and polls (up to 10 minutes) until it
+    finishes. Returns the spoken transcript plus de-duplicated on-screen
+    text with timestamps. Raises an HTTPException with a user-safe message
+    on failure.
+    """
     if path.parent.resolve() != SHARED_DIR.resolve():
         raise HTTPException(500, "Video must be stored in the shared directory.")
 
@@ -190,8 +323,12 @@ def transcribe_with_panoscribe(path: Path) -> dict:
                     source = segment.get("source")
                     if not isinstance(text, str) or not text.strip():
                         continue
+                    # Transcripts are untrusted: no control characters, bounded size.
+                    text = sanitize_text(text, MAX_OCR_TEXT_CHARS if source == "ON-SCREEN" else MAX_TRANSCRIPT_CHARS)
+                    if not text:
+                        continue
                     if source == "SPEECH":
-                        speech.append(text.strip())
+                        speech.append(text)
                     elif source == "ON-SCREEN":
                         start = segment.get("start")
                         normalized_text = " ".join(text.split()).casefold()
@@ -201,10 +338,10 @@ def transcribe_with_panoscribe(path: Path) -> dict:
                             and normalized_text not in seen_ocr
                         ):
                             seen_ocr.add(normalized_text)
-                            ocr.append({"time": start, "text": text.strip()})
+                            ocr.append({"time": start, "text": text})
                 return {
                     "provider": "panoscribe",
-                    "transcript": " ".join(speech),
+                    "transcript": " ".join(speech)[:MAX_TRANSCRIPT_CHARS],
                     "ocr_candidates": ocr,
                 }
             if status == "failed":
@@ -219,6 +356,10 @@ def transcribe_with_panoscribe(path: Path) -> dict:
 
 
 def validate_recipe(value: Any) -> Tuple[Optional[Dict[str, Any]], str]:
+    """Checks the model's JSON against the expected recipe fields. Returns
+    (recipe, 'valid') or (None, reason) so the caller can log why it was
+    rejected and try the next model.
+    """
     if not isinstance(value, dict):
         return None, "invalid_schema"
 
@@ -303,19 +444,29 @@ def unit_without_repeat(quantity: Any, unit: Optional[str]) -> Optional[str]:
 
 
 def map_recipe_to_legacy(recipe: Dict[str, Any]) -> Dict[str, Any]:
+    """Converts the model's compact recipe into the field names the web app
+    stores and renders (ingredients with name/quantity/unit, numbered
+    instructions, prep_time text, and so on).
+    """
     prep_minutes = recipe["prep_minutes"]
     cook_minutes = recipe["cook_minutes"]
-    ingredients = [
-        {
-            "name": item["item"],
-            "quantity": item["quantity"],
-            "unit": unit_without_repeat(item["quantity"], item["unit"]),
-            "estimated": item["estimated"],
-            "said": item["said"],
-            "notes": item["notes"],
-        }
-        for item in recipe["ingredients"]
-    ]
+    ingredients = []
+    for item in recipe["ingredients"]:
+        # "2 tbsp" becomes quantity 2 + unit "tbsp" so amounts can be scaled
+        # and converted; unreadable text ("to taste") is kept as written.
+        quantity, unit = split_quantity_unit(
+            item["quantity"], unit_without_repeat(item["quantity"], item["unit"])
+        )
+        ingredients.append(
+            {
+                "name": item["item"],
+                "quantity": quantity,
+                "unit": unit,
+                "estimated": item["estimated"],
+                "said": item["said"],
+                "notes": item["notes"],
+            }
+        )
     steps = [
         {"step": index, "instruction": instruction}
         for index, instruction in enumerate(recipe["steps"], start=1)
@@ -343,6 +494,11 @@ def map_recipe_to_legacy(recipe: Dict[str, Any]) -> Dict[str, Any]:
 def generate_structured_recipe(
     client: OpenAI, evidence: str
 ) -> Tuple[str, Dict[str, Any], str]:
+    """Asks Classroom AI for a recipe, trying the 'summarize' model and then
+    'generate'. Returns (model used, recipe, finish reason). Raises 429 on
+    rate limit, 502 if the request fails or neither model returns valid
+    JSON.
+    """
     for model in RECIPE_MODELS:
         try:
             response = client.chat.completions.create(
@@ -411,6 +567,10 @@ def generate_structured_recipe(
 
 
 def extract_recipe(path: Path, description: str = "") -> dict:
+    """Runs the full pipeline on a saved video file: transcribe, generate the
+    recipe, grab a cover frame. Returns the JSON the worker expects (recipe,
+    transcript, ocr_candidates, model, cover_image).
+    """
     transcription = transcribe_with_panoscribe(path)
     transcript = transcription["transcript"]
     ocr_candidates = transcription["ocr_candidates"]
@@ -451,7 +611,55 @@ def extract_recipe(path: Path, description: str = "") -> dict:
     return result
 
 
+MIN_COVER_BYTES = 1_000
+MAX_COVER_BYTES = 5 * 1024 * 1024
+
+
+def _grab_frame(path: Path, seconds: float) -> Optional[bytes]:
+    """One JPEG frame at `seconds` (max 960px wide), or None if ffmpeg fails
+    for that timestamp or the image is implausibly small or large."""
+    try:
+        frame = subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-ss",
+                str(seconds),
+                "-i",
+                str(path),
+                "-frames:v",
+                "1",
+                "-vf",
+                "scale='min(960,iw)':-2",
+                "-q:v",
+                "4",
+                "-f",
+                "image2pipe",
+                "-vcodec",
+                "mjpeg",
+                "pipe:1",
+            ],
+            check=True,
+            capture_output=True,
+            timeout=15,
+        )
+    except subprocess.SubprocessError:
+        return None
+    data = frame.stdout
+    return data if MIN_COVER_BYTES <= len(data) <= MAX_COVER_BYTES else None
+
+
 def extract_cover_frame(path: Path) -> Optional[Dict[str, str]]:
+    """Picks a cover showing the finished dish. Cooking videos usually show
+    the plated result at the very start (the hook) and at the very end, so
+    one frame is grabbed near the end (92% through) and one near the start
+    (10%, at most 1 s in, skipping a black first frame). The larger JPEG wins:
+    a detailed food shot compresses less than a fade, title card or blank
+    frame. If neither works, the middle of the video is tried. Returns
+    { mime_type, data (base64) }, or None if ffmpeg is unavailable or every
+    attempt fails.
+    """
     try:
         probe = subprocess.run(
             [
@@ -473,37 +681,20 @@ def extract_cover_frame(path: Path) -> Optional[Dict[str, str]]:
         if not math.isfinite(duration) or duration <= 0:
             return None
 
-        for fraction in (0.85, 0.65, 0.45):
-            frame = subprocess.run(
-                [
-                    "ffmpeg",
-                    "-v",
-                    "error",
-                    "-ss",
-                    str(duration * fraction),
-                    "-i",
-                    str(path),
-                    "-frames:v",
-                    "1",
-                    "-vf",
-                    "scale='min(960,iw)':-2",
-                    "-q:v",
-                    "4",
-                    "-f",
-                    "image2pipe",
-                    "-vcodec",
-                    "mjpeg",
-                    "pipe:1",
-                ],
-                check=True,
-                capture_output=True,
-                timeout=15,
+        candidates = [
+            frame
+            for frame in (
+                _grab_frame(path, duration * 0.92),
+                _grab_frame(path, min(duration * 0.1, 1.0)),
             )
-            if 1_000 <= len(frame.stdout) <= 5 * 1024 * 1024:
-                return {
-                    "mime_type": "image/jpeg",
-                    "data": base64.b64encode(frame.stdout).decode("ascii"),
-                }
+            if frame
+        ]
+        best = max(candidates, key=len) if candidates else _grab_frame(path, duration * 0.5)
+        if best:
+            return {
+                "mime_type": "image/jpeg",
+                "data": base64.b64encode(best).decode("ascii"),
+            }
     except (
         OSError,
         ValueError,
@@ -514,6 +705,10 @@ def extract_cover_frame(path: Path) -> Optional[Dict[str, str]]:
 
 
 def download_video(download_url: str, path: Path) -> None:
+    """Streams a video from the download provider to `path`. Only accepts https
+    URLs on the provider's proxy host, refuses redirects and non-video
+    content, and stops at 250 MB.
+    """
     try:
         parsed = urlsplit(download_url)
         if (
@@ -527,6 +722,11 @@ def download_video(download_url: str, path: Path) -> None:
             raise HTTPException(400, "The video download URL is not supported.")
     except ValueError as error:
         raise HTTPException(400, "Provide a valid video download URL.") from error
+    # Block DNS tricks that point the provider host at an internal address.
+    try:
+        assert_public_host(parsed.hostname)
+    except ValueError as error:
+        raise HTTPException(400, "The video download URL is not supported.") from error
 
     size = 0
     try:
@@ -561,6 +761,9 @@ def download_video(download_url: str, path: Path) -> None:
 
 
 async def save_uploaded_video(video: UploadFile) -> Path:
+    """Writes an uploaded video into SHARED_DIR under a random name (video
+    types only, max 25 MB). Deletes the partial file if anything fails.
+    """
     if not video.content_type or not video.content_type.startswith("video/"):
         raise HTTPException(400, "Only video uploads are supported.")
     suffix = Path(video.filename or "").suffix.lower()
@@ -589,9 +792,13 @@ async def save_uploaded_video(video: UploadFile) -> Path:
 
 @app.post("/extract")
 async def extract(video: UploadFile = File(...)):
+    """POST /extract: recipe from an uploaded video file. The temporary file is
+    always deleted.
+    """
     try:
         path = await save_uploaded_video(video)
         try:
+            await run_in_threadpool(check_video_length, path)
             return await run_in_threadpool(extract_recipe, path)
         finally:
             path.unlink(missing_ok=True)
@@ -601,10 +808,14 @@ async def extract(video: UploadFile = File(...)):
 
 @app.post("/extract-link")
 def extract_link(request: LinkExtractionRequest):
+    """POST /extract-link: recipe from a provider download URL, with the post
+    caption as extra context. The temporary file is always deleted.
+    """
     SHARED_DIR.mkdir(parents=True, exist_ok=True)
     path = SHARED_DIR / f"{uuid.uuid4().hex}.mp4"
     try:
         download_video(request.download_url, path)
+        check_video_length(path)
         return extract_recipe(path, request.description)
     finally:
         path.unlink(missing_ok=True)
@@ -612,11 +823,71 @@ def extract_link(request: LinkExtractionRequest):
 
 @app.post("/transcribe-panoscribe")
 async def transcribe_panoscribe(video: UploadFile = File(...)):
+    """POST /transcribe-panoscribe: debugging helper that only transcribes an
+    uploaded video, with no recipe generation.
+    """
     try:
         path = await save_uploaded_video(video)
         try:
+            await run_in_threadpool(check_video_length, path)
             return await run_in_threadpool(transcribe_with_panoscribe, path)
         finally:
             path.unlink(missing_ok=True)
     finally:
         await video.close()
+
+
+# ---- USDA nutrition lookup (see nutrition.py). The USDA key stays here on
+# the server; the web app reaches these through /api/nutrition/*. ----
+
+class NutritionSearchRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=160)
+    # Optional subset of USDA data types, e.g. ["Foundation", "SR Legacy"].
+    dataTypes: Optional[List[Literal["Foundation", "SR Legacy", "Survey (FNDDS)", "Branded"]]] = Field(
+        default=None, min_length=1, max_length=4
+    )
+
+
+@app.post("/nutrition/search")
+def nutrition_search(request: NutritionSearchRequest):
+    """Search USDA FoodData Central and return lightweight food candidates."""
+    name = clean_ingredient_name(request.name)
+    if name is None:
+        raise HTTPException(400, "Ingredient name must contain 2-160 characters, including a letter.")
+
+    try:
+        return {"results": cached_search_ingredient(name, request.dataTypes)}
+    except RuntimeError as error:
+        logger.warning("nutrition_unavailable reason=%s", error)
+        raise HTTPException(503, "Nutrition lookup is not available right now.") from error
+    except requests.RequestException as error:
+        logger.warning("USDA food search failed: %s", error)
+        raise HTTPException(502, "USDA FoodData Central search failed.") from error
+    except (ValueError, KeyError, TypeError) as error:
+        logger.exception("USDA returned an invalid search response")
+        raise HTTPException(502, "USDA returned an invalid search response.") from error
+
+
+@app.get("/nutrition/foods/{fdc_id}")
+def nutrition_food_details(fdc_id: int):
+    """Retrieve the complete USDA record for a selected FDC identifier."""
+    if fdc_id <= 0:
+        raise HTTPException(400, "FDC ID must be a positive integer.")
+
+    try:
+        return get_food_details(fdc_id)
+    except RuntimeError as error:
+        logger.warning("nutrition_unavailable reason=%s", error)
+        raise HTTPException(503, "Nutrition lookup is not available right now.") from error
+    except requests.HTTPError as error:
+        status = error.response.status_code if error.response is not None else None
+        if status == 404:
+            raise HTTPException(404, "USDA food record was not found.") from error
+        logger.warning("USDA food detail request failed: %s", error)
+        raise HTTPException(502, "Unable to retrieve USDA food details.") from error
+    except requests.RequestException as error:
+        logger.warning("USDA food detail request failed: %s", error)
+        raise HTTPException(502, "Unable to retrieve USDA food details.") from error
+    except (ValueError, KeyError, TypeError) as error:
+        logger.exception("USDA returned an invalid food record")
+        raise HTTPException(502, "USDA returned an invalid food record.") from error

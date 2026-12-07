@@ -1,3 +1,7 @@
+// GET /api/recipes/media/:recipeId: cover images are served only to callers
+// who may read the recipe, with the right caching headers. Auth, domain and
+// services are mocked.
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({

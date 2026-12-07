@@ -1,20 +1,31 @@
+// POST /api/recipes/extract-link - direct, synchronous extraction from a
+// provider download URL: forwards it to the Python service and waits for the
+// recipe. The app UI now uses the queued /api/recipes/jobs flow instead; this
+// route is kept for the video-inspection spec and its tests.
+
 import { recipeServiceUrl } from "../service-url";
 
 export const runtime = "nodejs";
 
 const MAX_DOWNLOAD_URL_LENGTH = 16_384;
 const MAX_DESCRIPTION_LENGTH = 10_000;
+// Only download URLs from this provider host are accepted, so the route
+// cannot be used to fetch arbitrary URLs.
 const DOWNLOAD_HOST = "edge-api-v3.smvd.xyz";
 const EXTRACTION_TIMEOUT_MS = 15 * 60 * 1000;
 
+// Builds the standard { error: { code, message } } JSON response.
 function errorResponse(code: string, message: string, status: number) {
   return Response.json({ error: { code, message } }, { status });
 }
 
+// True for a non-null object.
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object";
 }
 
+// True when the service returned a recipe with a title, ingredients and
+// instructions.
 function isValidRecipeResponse(value: unknown): boolean {
   if (!isRecord(value) || !isRecord(value.recipe)) return false;
 
@@ -27,6 +38,8 @@ function isValidRecipeResponse(value: unknown): boolean {
   );
 }
 
+// Validates the download URL and description, calls the extraction service,
+// and returns its recipe or a safe error.
 export async function POST(request: Request) {
   let body: unknown;
   try {

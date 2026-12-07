@@ -1,3 +1,6 @@
+// Unit tests for safeBlobName: user-supplied filenames cannot escape the
+// item's folder in blob storage.
+
 import { describe, it, expect } from "vitest";
 import { safeBlobName } from "../src/storage";
 

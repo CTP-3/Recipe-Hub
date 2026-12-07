@@ -1,3 +1,8 @@
+"""Unit tests for main.py. Panoscribe, the AI model, ffmpeg and downloads are
+all mocked, so no services are needed. Run from the repo root:
+./.venv/bin/python -m unittest discover -s services/recipe-extraction -p 'test_*.py'
+"""
+
 import json
 import logging
 import base64
@@ -12,6 +17,7 @@ from fastapi import HTTPException
 
 
 def valid_recipe():
+    """A recipe that passes validate_recipe; tests copy and break it."""
     return {
         "title": "Cajun Salmon",
         "servings": 4,
@@ -41,6 +47,7 @@ def valid_recipe():
 
 
 def completion(content, finish_reason="stop"):
+    """A fake OpenAI chat completion carrying `content`."""
     return SimpleNamespace(
         choices=[
             SimpleNamespace(
@@ -68,19 +75,55 @@ class RecipeExtractionTests(unittest.TestCase):
         )
 
     def test_extract_cover_frame_returns_persistent_image_payload(self):
-        frame = b"\xff\xd8" + b"x" * 1_500
+        end_frame = b"\xff\xd8" + b"e" * 1_500
+        start_frame = b"\xff\xd8" + b"s" * 1_200
         with patch(
             "main.subprocess.run",
             side_effect=[
                 SimpleNamespace(stdout="12.0"),
-                SimpleNamespace(stdout=frame),
+                SimpleNamespace(stdout=end_frame),
+                SimpleNamespace(stdout=start_frame),
             ],
         ) as run:
             cover = main.extract_cover_frame(Path("/shared/video.mp4"))
 
         self.assertEqual(cover["mime_type"], "image/jpeg")
-        self.assertEqual(base64.b64decode(cover["data"]), frame)
-        self.assertEqual(run.call_count, 2)
+        self.assertEqual(base64.b64decode(cover["data"]), end_frame)
+        self.assertEqual(run.call_count, 3)
+        # Samples near the end (92%) and near the start (1 s cap) of the video.
+        self.assertEqual(run.call_args_list[1].args[0][4], str(12.0 * 0.92))
+        self.assertEqual(run.call_args_list[2].args[0][4], "1.0")
+
+    def test_extract_cover_frame_prefers_the_more_detailed_opening_frame(self):
+        faded_end = b"\xff\xd8" + b"e" * 1_100
+        dish_at_start = b"\xff\xd8" + b"s" * 4_000
+        with patch(
+            "main.subprocess.run",
+            side_effect=[
+                SimpleNamespace(stdout="30.0"),
+                SimpleNamespace(stdout=faded_end),
+                SimpleNamespace(stdout=dish_at_start),
+            ],
+        ):
+            cover = main.extract_cover_frame(Path("/shared/video.mp4"))
+
+        self.assertEqual(base64.b64decode(cover["data"]), dish_at_start)
+
+    def test_extract_cover_frame_falls_back_to_the_middle(self):
+        middle = b"\xff\xd8" + b"m" * 2_000
+        with patch(
+            "main.subprocess.run",
+            side_effect=[
+                SimpleNamespace(stdout="20.0"),
+                SimpleNamespace(stdout=b"tiny"),
+                main.subprocess.CalledProcessError(1, "ffmpeg"),
+                SimpleNamespace(stdout=middle),
+            ],
+        ) as run:
+            cover = main.extract_cover_frame(Path("/shared/video.mp4"))
+
+        self.assertEqual(base64.b64decode(cover["data"]), middle)
+        self.assertEqual(run.call_args_list[3].args[0][4], "10.0")
 
     def test_extract_cover_frame_gracefully_handles_unavailable_ffmpeg(self):
         with patch("main.subprocess.run", side_effect=FileNotFoundError):
@@ -99,7 +142,7 @@ class RecipeExtractionTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp_dir, patch(
             "main.requests.get", return_value=response
-        ):
+        ), patch("main.assert_public_host"):
             path = Path(temp_dir) / "recipe.mp4"
             main.download_video(
                 "https://edge-api-v3.smvd.xyz/rproxy/video",
@@ -118,7 +161,7 @@ class RecipeExtractionTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp_dir, patch.object(
             main, "MAX_LINK_VIDEO_SIZE", 7
-        ), patch("main.requests.get", return_value=response):
+        ), patch("main.requests.get", return_value=response), patch("main.assert_public_host"):
             with self.assertRaises(HTTPException) as raised:
                 main.download_video(
                     "https://edge-api-v3.smvd.xyz/rproxy/video",
@@ -145,7 +188,7 @@ class RecipeExtractionTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp_dir, patch.object(
             main, "MAX_LINK_VIDEO_SIZE", 7
-        ), patch("main.requests.get", return_value=response):
+        ), patch("main.requests.get", return_value=response), patch("main.assert_public_host"):
             with self.assertRaises(HTTPException) as raised:
                 main.download_video(
                     "https://edge-api-v3.smvd.xyz/rproxy/video",

@@ -1,0 +1,30 @@
+# The only public entry point. Caddy obtains and renews HTTPS certificates for
+# SITE_ADDRESS (a domain whose DNS points at this server) automatically.
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	# Uploads are at most 25 MB; leave room for the multipart envelope.
+	request_body {
+		max_size 30MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+		-X-Powered-By
+	}
+
+	reverse_proxy web:3000 {
+		# The web app rate-limits by this address; Caddy overwrites any
+		# client-supplied value.
+		header_up X-Real-IP {remote_host}
+		transport http {
+			dial_timeout 5s
+			response_header_timeout 120s
+		}
+	}
+}

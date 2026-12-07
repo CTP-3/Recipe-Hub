@@ -1,20 +1,34 @@
+// GET /api/recipes/jobs/:sourceId - status of one extraction job, polled by
+// the browser until it is ready, failed or not_a_recipe. Jobs are shared by
+// everyone who submitted the same video; the recipe is included while it is
+// published (or for its contributor, savers, or the guest's access token in
+// the x-recipe-access-token header). Unknown jobs return 404.
+
 import { currentUserId } from "@project/auth";
-import { getVideoRecipeJob, INTERRUPTED_MESSAGE } from "@project/domain";
+import {
+  CANCELLED_MESSAGE,
+  getVideoRecipeJob,
+  INTERRUPTED_MESSAGE,
+} from "@project/domain";
 import {
   EXTRACTION_TIMEOUT_MESSAGE,
   EXTRACTION_UNAVAILABLE_MESSAGE,
   LINK_VIDEO_TOO_LARGE_MESSAGE,
 } from "@project/services";
 
+// Builds the standard { error: { code, message } } JSON response.
 function errorResponse(code: string, message: string, status: number) {
   return Response.json({ error: { code, message } }, { status });
 }
 
+// Error messages that are safe to show users. Anything else is replaced with
+// a generic message so internal details never reach the browser.
 const SAFE_EXTRACTION_ERRORS = new Set([
   LINK_VIDEO_TOO_LARGE_MESSAGE,
   EXTRACTION_TIMEOUT_MESSAGE,
   EXTRACTION_UNAVAILABLE_MESSAGE,
   INTERRUPTED_MESSAGE,
+  CANCELLED_MESSAGE,
   "No supported video download was found.",
   "The video could not be inspected.",
   "The downloaded video is empty.",
@@ -38,6 +52,8 @@ const SAFE_EXTRACTION_ERRORS = new Set([
   "Extraction service returned an invalid recipe.",
 ]);
 
+// Returns the stored error if it is on the safe list, otherwise a generic
+// retry message.
 function publicExtractionError(message: string | null): string {
   if (!message) return "Recipe extraction failed. Retry the extraction.";
   if (
@@ -49,6 +65,8 @@ function publicExtractionError(message: string | null): string {
   return "Recipe extraction failed. Retry the extraction.";
 }
 
+// Returns the job's status, its recipe when ready, and a safe error message
+// when failed.
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ sourceId: string }> },
@@ -68,9 +86,26 @@ export async function GET(
     );
     if (!source) return errorResponse("NOT_FOUND", "Recipe job not found.", 404);
 
+    // A video with no usable recipe ends as status "not_a_recipe" with the
+    // counts the result screen shows; nothing was stored as a recipe.
+    const notARecipe = source.outcome === "not_a_recipe";
+    const details =
+      notARecipe && source.outcomeDetails && typeof source.outcomeDetails === "object" && !Array.isArray(source.outcomeDetails)
+        ? (source.outcomeDetails as Record<string, unknown>)
+        : {};
     return Response.json({
       sourceId: source.id,
-      status: source.status.toLowerCase(),
+      status: notARecipe ? "not_a_recipe" : source.status.toLowerCase(),
+      sourceType: source.sourceType,
+      // Ready but taken off Explore, and not this user's to read.
+      available: !("unpublished" in source),
+      notARecipe: notARecipe
+        ? {
+            ingredients: typeof details.ingredients === "number" ? details.ingredients : 0,
+            steps: typeof details.steps === "number" ? details.steps : 0,
+            transcript: details.transcript === true,
+          }
+        : null,
       sourcePlatform: source.sourcePlatform ?? source.platform,
       sourceVideoUrl: source.sourceVideoUrl ?? source.canonicalUrl ?? source.originalUrl,
       sourceVideoId: source.sourceVideoId ?? source.videoId,
@@ -78,7 +113,9 @@ export async function GET(
       sourceCreatorName: source.sourceCreatorName,
       sourceCreatorProfileUrl: source.sourceCreatorProfileUrl,
       error:
-        source.status === "FAILED" ||
+        notARecipe
+          ? null
+          : source.status === "FAILED" ||
         (source.status === "READY" && source.errorMessage)
           ? publicExtractionError(source.errorMessage)
           : null,

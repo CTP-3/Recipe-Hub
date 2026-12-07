@@ -1,10 +1,17 @@
+// GET /api/recipes/created - the signed-in user's own generated recipes (My
+// Recipes > Created). 401 when signed out.
+
 import { currentUserId } from "@project/auth";
 import { listCreatedRecipesForUser } from "@project/domain";
+import { totalMinutes } from "../../../../lib/recipe-minutes";
 
+// Builds the standard { error: { code, message } } JSON response.
 function errorResponse(code: string, message: string, status: number) {
   return Response.json({ error: { code, message } }, { status });
 }
 
+// Lists the user's recipes with their status, visibility and video
+// attribution.
 export async function GET() {
   const userId = await currentUserId();
   if (!userId) {
@@ -16,6 +23,7 @@ export async function GET() {
       recipes: recipes.map((recipe) => ({
         id: recipe.id,
         title: recipe.title,
+        totalMinutes: totalMinutes(recipe.recipe),
         sourceVideo:
           recipe.videoSource.sourceVideoUrl ??
           recipe.videoSource.canonicalUrl ??

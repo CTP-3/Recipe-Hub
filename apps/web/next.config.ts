@@ -1,3 +1,5 @@
+// Next.js configuration for the web app.
+
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {

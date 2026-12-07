@@ -1,7 +1,13 @@
+// Saved recipes (bookmarks): the zod schema that validates a recipe payload
+// sent by the browser, plus owner-scoped database helpers to save, list, read
+// and delete a user's bookmarks.
+
 import { createHash } from "node:crypto";
 import { Prisma, prisma } from "@project/db";
 import { z } from "zod";
 
+// One ingredient: either plain text, or a structured object. An ingredient
+// marked `estimated` must carry a quantity.
 const ingredientSchema = z
   .union([
     z.string().max(500).refine((value) => value.trim().length > 0),
@@ -43,6 +49,7 @@ const ingredientSchema = z
       ),
   ]);
 
+// One step: plain text or { step, instruction }.
 const instructionSchema = z.union([
   z.string().max(10_000).refine((value) => value.trim().length > 0),
   z
@@ -53,6 +60,9 @@ const instructionSchema = z.union([
     .strict(),
 ]);
 
+// The full body accepted by POST /api/recipes/saved when saving a recipe
+// payload. `.strict()` rejects unknown fields so the browser cannot sneak
+// extra data into the database.
 export const savedRecipePayloadSchema = z
   .object({
     recipe: z
@@ -106,6 +116,8 @@ export const savedRecipePayloadSchema = z
 
 export type SavedRecipePayload = z.infer<typeof savedRecipePayloadSchema>;
 
+// Stable JSON (object keys sorted) so the same recipe always hashes to the
+// same fingerprint.
 function canonicalize(value: unknown): string {
   if (Array.isArray(value)) {
     return `[${value.map(canonicalize).join(",")}]`;
@@ -120,10 +132,13 @@ function canonicalize(value: unknown): string {
   return JSON.stringify(value);
 }
 
+// Strips undefined values so Prisma accepts the payload as JSON.
 function toInputJsonValue(value: unknown): Prisma.InputJsonValue {
   return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 }
 
+// Saves a recipe payload for this user. Saving the same recipe twice returns
+// the existing row instead of a duplicate (unique on user + fingerprint).
 export async function saveRecipeForUser(
   userId: string,
   payload: SavedRecipePayload,
@@ -150,6 +165,8 @@ export async function saveRecipeForUser(
   });
 }
 
+// All of this user's bookmarks, newest first, with the linked generated
+// recipe and its video attribution.
 export async function listSavedRecipesForUser(userId: string) {
   return prisma.savedRecipe.findMany({
     where: { userId },
@@ -160,6 +177,7 @@ export async function listSavedRecipesForUser(userId: string) {
       sourceVideo: true,
       createdAt: true,
       recipe: true,
+      cookbookId: true,
       generatedRecipe: {
         select: {
           id: true,
@@ -181,6 +199,8 @@ export async function listSavedRecipesForUser(userId: string) {
   });
 }
 
+// One bookmark, only if it belongs to this user; otherwise null (callers
+// return 404).
 export async function getSavedRecipeForUser(userId: string, id: string) {
   return prisma.savedRecipe.findFirst({
     where: { id, userId },
@@ -200,6 +220,8 @@ export async function getSavedRecipeForUser(userId: string, id: string) {
   });
 }
 
+// Removes one of this user's bookmarks. Returns false if it did not exist or
+// belongs to someone else.
 export async function deleteSavedRecipeForUser(userId: string, id: string) {
   const result = await prisma.savedRecipe.deleteMany({
     where: { id, userId },

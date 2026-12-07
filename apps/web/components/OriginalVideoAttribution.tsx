@@ -1,3 +1,10 @@
+// Credit card on recipe pages: "Transcribed from TikTok", the @creator
+// (linking to their profile), and an "Original" button that opens the video
+// in a new tab. The video is never re-hosted. Links are shown only after
+// checking they point to the expected platform, so stored data cannot inject
+// arbitrary links.
+import { LinkIcon, PlayIcon } from "./icons";
+
 import { parseVideoUrl, VIDEO_PLATFORM_HOSTS } from "@project/domain/video-url";
 
 type VideoPlatform = "tiktok" | "youtube" | "instagram";
@@ -8,20 +15,21 @@ type OriginalVideoAttributionProps = {
   creatorUsername: string | null;
   creatorName: string | null;
   creatorProfileUrl: string | null;
-  recipeHubContributor?: string | null;
-  compact?: boolean;
 };
 
+// Display names for each platform.
 const PLATFORM_NAMES: Record<VideoPlatform, string> = {
   tiktok: "TikTok",
   youtube: "YouTube",
   instagram: "Instagram",
 };
 
+// True for tiktok, youtube or instagram.
 function isSupportedPlatform(value: string | null): value is VideoPlatform {
   return value === "tiktok" || value === "youtube" || value === "instagram";
 }
 
+// True when the video URL is a real https video link on the stated platform.
 function isSafeSourceUrl(value: string | null, platform: VideoPlatform): boolean {
   if (!value) return false;
   try {
@@ -42,6 +50,8 @@ function isSafeSourceUrl(value: string | null, platform: VideoPlatform): boolean
   }
 }
 
+// Returns the creator profile URL only if it is a plain https profile page on
+// the stated platform.
 function safeProfileUrl(
   value: string | null,
   platform: VideoPlatform,
@@ -73,14 +83,13 @@ function safeProfileUrl(
   return validPath && !url.search && !url.hash ? url.toString() : null;
 }
 
+// Renders the credit, or nothing when there is no valid source.
 export default function OriginalVideoAttribution({
   platform,
   videoUrl,
   creatorUsername,
   creatorName,
   creatorProfileUrl,
-  recipeHubContributor,
-  compact = false,
 }: OriginalVideoAttributionProps) {
   if (!isSupportedPlatform(platform)) return null;
   const sourceLink = isSafeSourceUrl(videoUrl, platform) ? videoUrl : null;
@@ -90,86 +99,46 @@ export default function OriginalVideoAttribution({
     : creatorName || "Original creator unavailable";
   const platformName = PLATFORM_NAMES[platform];
 
-  if (compact) {
-    return (
-      <div className="border-t border-stone-200 px-4 pb-4 pt-3 text-xs text-stone-600">
-        <p>
-          Original recipe video by{" "}
+  return (
+    <section
+      aria-label="Original video"
+      className="flex items-center gap-3 rounded-[22px] border-[1.5px] border-line bg-paper px-4 py-3.5"
+    >
+      <span aria-hidden="true" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand text-white">
+        <PlayIcon width={16} height={16} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-base font-bold leading-tight text-ink">Transcribed from {platformName}</p>
+        <p className={profileLink ? "text-sm text-ink-soft" : "truncate text-sm text-ink-soft"}>
+          <span className="sr-only">Original video by </span>
           {profileLink ? (
+            // Padding with matching negative margin gives a 44px tap target
+            // without changing the card's height.
             <a
               href={profileLink}
               target="_blank"
               rel="noopener noreferrer"
-              className="font-semibold text-stone-800 underline underline-offset-2"
-              onClick={(event) => event.stopPropagation()}
+              className="-my-[13px] block truncate py-[13px] underline-offset-2 hover:underline"
             >
               {creatorLabel}
             </a>
           ) : (
-            <strong className="font-semibold text-stone-800">{creatorLabel}</strong>
+            creatorLabel
           )}
         </p>
-        {sourceLink && (
-          <a
-            href={sourceLink}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="mt-1 inline-block font-semibold text-emerald-800 underline underline-offset-2"
-            onClick={(event) => event.stopPropagation()}
-          >
-            {platformName} · Watch Original Video
-          </a>
-        )}
       </div>
-    );
-  }
-
-  return (
-    <section
-      aria-labelledby="original-video-heading"
-      className="mt-6 rounded-2xl border border-stone-200 bg-stone-50 p-5"
-    >
-      <h2
-        id="original-video-heading"
-        className="text-xl font-bold text-[#294d38]"
-      >
-        Original Video
-      </h2>
-      <p className="mt-2 text-sm text-stone-700">
-        Created by{" "}
-        {profileLink ? (
-          <a
-            href={profileLink}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="font-semibold text-emerald-800 underline underline-offset-2"
-          >
-            {creatorLabel}
-          </a>
-        ) : (
-          <strong>{creatorLabel}</strong>
-        )}{" "}
-        on {platformName}
-      </p>
-      <p className="mt-1 text-xs text-stone-600">
-        Recipe Hub recipe by{" "}
-        <strong>{recipeHubContributor || "a Recipe Hub member"}</strong>; this
-        account is separate from the original video creator.
-      </p>
       {sourceLink && (
         <a
           href={sourceLink}
           target="_blank"
           rel="noopener noreferrer"
-          className="mt-3 inline-block font-semibold text-emerald-800 underline underline-offset-2"
+          aria-label={`Original video on ${platformName} (opens in a new tab)`}
+          className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border-[1.5px] border-brand px-4 text-base font-bold text-brand hover:bg-sage-soft"
         >
-          Watch on {platformName}
+          <LinkIcon width={15} height={15} />
+          Original
         </a>
       )}
-      <p className="mt-3 text-xs text-stone-500">
-        AI-generated recipe based on an external video. Original content belongs
-        to its respective creator.
-      </p>
     </section>
   );
 }

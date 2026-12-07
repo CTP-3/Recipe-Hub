@@ -1,3 +1,7 @@
+// /api/recipes/saved and /api/recipes/saved/:id: auth checks, validation,
+// owner scoping (404 for others), and the error shape. Auth, domain and
+// services are mocked.
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -20,7 +24,10 @@ vi.mock("../packages/auth/src/auth", () => ({
   ),
 }));
 
-vi.mock("../packages/domain/src/index", () => ({
+vi.mock("../packages/domain/src/index", async () => ({
+  ...(await vi.importActual<typeof import("../packages/domain/src/recipe-validity")>(
+    "../packages/domain/src/recipe-validity",
+  )),
   saveRecipeForUser: state.save,
   saveGeneratedRecipeForUser: state.saveGenerated,
   getSavedRecipeForUser: state.get,

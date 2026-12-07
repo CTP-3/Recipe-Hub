@@ -1,16 +1,31 @@
+// /api/recipes/saved - the signed-in user's bookmarks. GET lists them; POST
+// saves one, either an existing generated recipe ({ generatedRecipeId }) or a
+// full recipe payload. Something that is not a recipe (fewer ingredients or
+// steps than RECIPE_MINIMUMS) is refused with 422 NOT_A_RECIPE and never stored.
+
 import { currentUserId } from "@project/auth";
 import {
-  bookmarkDemoRecipe,
+  isRealRecipe,
   listSavedRecipesForUser,
+  NOT_A_RECIPE,
   saveGeneratedRecipeForUser,
   saveRecipeForUser,
   savedRecipePayloadSchema,
 } from "@project/domain";
+import { baseServings } from "../../../../lib/scale-quantity";
+import { totalMinutes } from "../../../../lib/recipe-minutes";
 
+// Builds the standard { error: { code, message } } JSON response.
 function errorResponse(code: string, message: string, status: number) {
   return Response.json({ error: { code, message } }, { status });
 }
 
+// 422 for a recipe with fewer ingredients or steps than RECIPE_MINIMUMS.
+const notARecipe = () =>
+  errorResponse(NOT_A_RECIPE, "This doesn't look like a recipe, so it can't be saved.", 422);
+
+// Lists the user's bookmarks, merged with their generated recipe and
+// attribution, for the Saved tab.
 export async function GET() {
   const userId = await currentUserId();
   if (!userId) {
@@ -45,8 +60,16 @@ export async function GET() {
         return {
           id: saved.id,
           title: saved.title,
+          // The shared recipe a shopping list can belong to (null for an
+          // old saved copy with none), and its stated servings.
+          generatedRecipeId: saved.generatedRecipe?.id ?? null,
+          servings:
+            recipe && typeof recipe === "object" && !Array.isArray(recipe) && "servings" in recipe
+              ? baseServings(recipe.servings as string | number | null)
+              : null,
           sourceVideo: saved.sourceVideo,
           createdAt: saved.createdAt,
+          cookbookId: saved.cookbookId,
           recipeId:
             saved.generatedRecipe?.id ??
             (recipe &&
@@ -58,6 +81,7 @@ export async function GET() {
               : null),
           image,
           category,
+          totalMinutes: totalMinutes(recipe),
           sourcePlatform:
             saved.generatedRecipe?.videoSource.sourcePlatform ?? null,
           sourceVideoUrl:
@@ -77,6 +101,8 @@ export async function GET() {
   }
 }
 
+// Saves a bookmark. Saving the same recipe twice returns the existing
+// bookmark.
 export async function POST(request: Request) {
   const userId = await currentUserId();
   if (!userId) {
@@ -106,6 +132,7 @@ export async function POST(request: Request) {
         body.generatedRecipeId,
         accessToken,
       );
+      if (savedRecipe === NOT_A_RECIPE) return notARecipe();
       return savedRecipe
         ? Response.json({ savedRecipe }, { status: 201 })
         : errorResponse("NOT_FOUND", "Recipe not found.", 404);
@@ -119,32 +146,11 @@ export async function POST(request: Request) {
   if (!parsed.success) {
     return errorResponse("INVALID_RECIPE", "Recipe details are invalid.", 400);
   }
+  // Never store something that is not a recipe.
+  if (!isRealRecipe(parsed.data.recipe)) return notARecipe();
 
   try {
-    const savedRecipe = parsed.data.recipe.image
-      ? await bookmarkDemoRecipe(userId, {
-          id:
-            parsed.data.recipe.id ??
-            `saved-${parsed.data.recipe.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
-          title: parsed.data.recipe.title,
-          description: parsed.data.recipe.description ?? "",
-          image: parsed.data.recipe.image,
-          category: parsed.data.recipe.category,
-          time: parsed.data.recipe.time,
-          servings:
-            typeof parsed.data.recipe.servings === "number"
-              ? parsed.data.recipe.servings
-              : undefined,
-          ingredients: parsed.data.recipe.ingredients.map((ingredient) =>
-            typeof ingredient === "string"
-              ? ingredient
-              : ingredient.name ?? ingredient.item ?? "",
-          ),
-          instructions: parsed.data.recipe.instructions.map((step) =>
-            typeof step === "string" ? step : step.instruction,
-          ),
-        })
-      : await saveRecipeForUser(userId, parsed.data);
+    const savedRecipe = await saveRecipeForUser(userId, parsed.data);
     return Response.json({ savedRecipe }, { status: 201 });
   } catch (error) {
     console.error("Unable to save recipe:", error);

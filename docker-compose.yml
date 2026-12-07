@@ -1,9 +1,11 @@
 
+# Local development helpers only (production: deploy/compose.yml).
 services:
   # Not needed locally: `pnpm dev` runs the extraction API on port 8001.
   # Start it explicitly with `docker compose --profile docker-api up -d`.
   recipe-api:
     profiles: ["docker-api"]
+    restart: unless-stopped
     build:
       context: ./services/recipe-extraction
     env_file:
@@ -20,7 +22,9 @@ services:
         condition: service_healthy
 
   panoscribe-api:
-    image: aj20051970/panoscribe-api:latest
+    # Pinned by digest (arm64 build, for Apple-silicon laptops).
+    image: aj20051970/panoscribe-api@sha256:691f672de41ac0a745855fb9eda2b67c7a979d831d6ab388ffa7b3209c26d916
+    restart: unless-stopped
     command:
       - serve
       - --host

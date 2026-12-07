@@ -25,6 +25,10 @@ model User {
   cookbooks     Cookbook[]
   recipes       Recipe[]
   savedRecipes  SavedRecipe[]
+  nutritionMappings NutritionMapping[]
+  shoppingLists ShoppingList[]
+  units         String    @default("us")
+  defaultServings Int?
   generatedRecipes GeneratedRecipe[]
 }
 
@@ -60,13 +64,6 @@ model VerificationToken {
   @@unique([identifier, token])
 }
 
-model Cookbook {
-  id        String  @id @default(cuid())
-  name      String
-  userId    String
-  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-}
-
 model Recipe {
   id            String  @id @default(cuid())
   name          String
@@ -86,12 +83,30 @@ model SavedRecipe {
   recipe      Json?
   sourceVideo String?
   generatedRecipeId String?
+  cookbookId  String?
   createdAt   DateTime @default(now())
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   generatedRecipe GeneratedRecipe? @relation(fields: [generatedRecipeId], references: [id], onDelete: Cascade)
+  cookbook    Cookbook? @relation(fields: [cookbookId], references: [id], onDelete: SetNull)
 
   @@unique([userId, fingerprint])
   @@unique([userId, generatedRecipeId])
+  @@index([userId, createdAt])
+}
+
+// A user's cookbook: a named folder of saved recipes with an icon key (book,
+// utensils, soup, leaf, cake, flame, quick, heart). Each saved recipe is in
+// at most one cookbook; deleting a cookbook keeps its recipes saved.
+model Cookbook {
+  id           String        @id @default(cuid())
+  userId       String
+  name         String
+  icon         String?       @default("book")
+  createdAt    DateTime      @default(now())
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  savedRecipes SavedRecipe[]
+
+  @@unique([userId, name])
   @@index([userId, createdAt])
 }
 
@@ -135,6 +150,9 @@ model VideoSource {
   createdAt       DateTime                @default(now())
   lastProcessedAt DateTime?
   statusUpdatedAt DateTime                @default(now())
+  // "not_a_recipe" when the video had no usable recipe (see outcomeDetails).
+  outcome         String?
+  outcomeDetails  Json?
   generatedRecipe GeneratedRecipe?
 
   @@index([platform, videoId])
@@ -156,6 +174,7 @@ model GeneratedRecipe {
   videoSource     VideoSource      @relation(fields: [videoSourceId], references: [id], onDelete: Cascade)
   owner           User?            @relation(fields: [ownerId], references: [id], onDelete: SetNull)
   bookmarks       SavedRecipe[]
+  shoppingLists   ShoppingList[]
 
   @@index([visibility, createdAt])
   @@index([ownerId, createdAt])
@@ -208,4 +227,75 @@ model Ingredient {
   fats          Float
   optional      Boolean  
   recipe        Recipe[]
+}
+
+// USDA FoodData Central records, cached and shared by all users, and each
+// user's chosen record per ingredient name. See docs/specs/recipes/nutrition-lookup.md.
+model NutritionReference {
+  id              String   @id @default(cuid())
+  fdcId           Int      @unique
+  description     String
+  dataType        String?
+  nutrients       Json
+  portions        Json?
+  basisQuantity   Float?
+  basisUnit       String?
+  servingSize     Float?
+  servingSizeUnit String?
+  source          String   @default("USDA")
+  sourceRelease   String?
+  fetchedAt       DateTime @default(now())
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  mappings NutritionMapping[]
+
+  @@index([description])
+}
+
+model NutritionMapping {
+  id                   String   @id @default(cuid())
+  userId               String
+  normalizedName       String
+  nutritionReferenceId String
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  nutritionReference NutritionReference @relation(fields: [nutritionReferenceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, normalizedName])
+  @@index([nutritionReferenceId])
+}
+
+// One shopping list per user and recipe (docs/specs/recipes/shopping-list.md).
+// Its name is the recipe's title; servings is what the list was made for.
+model ShoppingList {
+  id        String             @id @default(cuid())
+  userId    String             @map("user_id")
+  recipeId  String             @map("recipe_id")
+  servings  Int
+  createdAt DateTime           @default(now()) @map("created_at")
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recipe    GeneratedRecipe    @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  items     ShoppingListItem[]
+
+  @@unique([userId, recipeId])
+  @@index([userId, createdAt])
+  @@map("shopping_lists")
+}
+
+model ShoppingListItem {
+  id        String       @id @default(cuid())
+  listId    String       @map("list_id")
+  name      String
+  quantity  Float?
+  unit      String?
+  checked   Boolean      @default(false)
+  createdAt DateTime     @default(now()) @map("created_at")
+  list      ShoppingList @relation(fields: [listId], references: [id], onDelete: Cascade)
+
+  @@index([listId, checked])
+  @@map("shopping_items")
 }

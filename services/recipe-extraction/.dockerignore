@@ -3,5 +3,9 @@ __pycache__
 *.pyc
 .env
 .env.*
+!.env.example
 .git
 shared-videos/
+tests/
+test_main.py
+requirements-dev.txt

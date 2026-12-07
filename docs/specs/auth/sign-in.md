@@ -20,12 +20,19 @@ their recipes and other private data with the right user.
   `/auth-test` directly, which
   also shows whether required OAuth settings are present without displaying
   their values. The test page is unavailable outside development.
-- The shared navigation shows an accessible person-icon button for Google
-  sign-in while signed out and sign-out while signed in. Both actions return
-  to `/home`; the development-only `/auth-test` page has no navigation link.
-- When a required OAuth or session setting is missing, the shared navigation
-  hides sign-in actions and the app remains usable; `/auth-test` shows the
-  missing settings without attempting to read a session.
+- The Account tab (`/account`) shows **Sign in with Google** while signed
+  out. Signed in, it shows an 84px emerald avatar (the user's photo, or a
+  person icon) with a decorative terracotta plus badge, the name, email and
+  a "Signed in" pill; a list linking to My transcriptions
+  (`/cookbook?tab=transcriptions`) and Saved recipes (`/cookbook?tab=saved`)
+  plus a Settings row that does nothing yet (no settings exist); and
+  **Log out**. There are no recipe counts and no share-sheet setup page.
+  Sign-in returns to `/account`; log-out returns to
+  `/`. The development-only `/auth-test` page has no navigation link.
+- When a required OAuth or session setting is missing, `/account` says
+  sign-in is not set up instead of offering it, and the rest of the app
+  remains usable; `/auth-test` shows the missing settings without attempting
+  to read a session.
 - A user can also start Google sign-in by opening
   `/api/auth/signin/google`.
 - Google verifies the visitor and asks for the permissions needed to identify
@@ -58,9 +65,8 @@ their recipes and other private data with the right user.
   access to the media inspection API.
 - In development, open `/auth-test` directly, confirm the configuration indicators,
   sign in with Google, verify the displayed session, then sign out.
-- Confirm the shared navigation shows a labeled person-icon button for the
-  matching sign-in or sign-out action before and after authentication, and no
-  auth-test link.
+- Confirm `/account` shows Sign in with Google before authentication and
+  Log out after, and that no navigation links to `/auth-test`.
 - Confirm `/api/health` still responds while signed out.
 
 ## Constraints & decisions

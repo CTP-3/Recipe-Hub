@@ -13,6 +13,10 @@ import { dirname, resolve } from "node:path";
 const PORT = Number(process.env.DB_PORT ?? 5433);
 const DATA_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", ".pgdata");
 
+// Reuses a Postgres already running on the port if it serves our .pgdata
+// (just applies migrations); refuses one that uses a different data
+// directory; otherwise starts the embedded server, applies migrations, and
+// stops it cleanly on Ctrl+C.
 async function main() {
   const existingClient = new Client({
     host: "127.0.0.1",

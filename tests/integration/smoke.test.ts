@@ -1,3 +1,6 @@
+// Smoke test: the Prisma client connects through the in-memory PGlite test
+// door.
+
 import { describe, it, expect, beforeAll } from "vitest";
 
 // Boilerplate integration smoke test: verifies the PGlite test door

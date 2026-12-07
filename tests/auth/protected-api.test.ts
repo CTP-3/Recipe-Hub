@@ -1,3 +1,6 @@
+// Routes that need sign-in return 401 with the standard error shape when
+// there is no session. Auth, domain and services are mocked.
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../packages/auth/src/auth", () => ({ auth: vi.fn() }));

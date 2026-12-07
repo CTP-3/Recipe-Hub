@@ -1,0 +1,239 @@
+# Recipe Hub on one Linux server (linux/amd64). See docs/specs/deploy.md and
+# the Deploy section of README.md.
+#
+#   cd deploy && cp .env.example .env   # fill in, chmod 600 .env
+#   docker compose up -d --build
+#
+# Only the `proxy` service publishes ports (80/443). Everything else talks on
+# private networks: `backend` has no internet access at all; `egress` gives
+# outbound internet to the services that call third-party APIs.
+
+name: recipe-hub
+
+x-defaults: &defaults
+  platform: linux/amd64
+  restart: unless-stopped
+  init: true
+  pids_limit: 512
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+
+x-database-url: &database-url postgresql://recipehub:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/recipehub
+
+# Azurite's public, documented development account. Storage never leaves the
+# backend network; set AZURE_STORAGE_CONNECTION_STRING to use a real account.
+x-storage: &storage ${AZURE_STORAGE_CONNECTION_STRING:-DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://azurite:10000/devstoreaccount1;QueueEndpoint=http://azurite:10001/devstoreaccount1;}
+
+services:
+  proxy:
+    <<: *defaults
+    image: caddy:2.11.9-alpine
+    mem_limit: ${PROXY_MEM_LIMIT:-256m}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS, e.g. recipes.example.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [edge]
+    depends_on:
+      web:
+        condition: service_healthy
+
+  web:
+    <<: *defaults
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      target: web
+    image: recipe-hub-web:local
+    mem_limit: ${WEB_MEM_LIMIT:-1g}
+    environment:
+      DATABASE_URL: *database-url
+      PG_POOL_MAX: ${PG_POOL_MAX:-10}
+      AZURE_STORAGE_CONNECTION_STRING: *storage
+      RECIPE_SERVICE_URL: http://recipe-api:8000
+      AUTH_URL: https://${SITE_ADDRESS}
+      AUTH_TRUST_HOST: "true"
+      AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET}
+      AUTH_GOOGLE_ID: ${AUTH_GOOGLE_ID:-}
+      AUTH_GOOGLE_SECRET: ${AUTH_GOOGLE_SECRET:-}
+      SMVD_RAPIDAPI_KEY: ${SMVD_RAPIDAPI_KEY:?set SMVD_RAPIDAPI_KEY}
+      RATE_LIMIT_EXTRACTIONS: ${RATE_LIMIT_EXTRACTIONS:-10}
+      RATE_LIMIT_EXTRACTIONS_WINDOW_SECONDS: ${RATE_LIMIT_EXTRACTIONS_WINDOW_SECONDS:-600}
+      RATE_LIMIT_API_PER_MINUTE: ${RATE_LIMIT_API_PER_MINUTE:-300}
+      RATE_LIMIT_NEW_RECIPES: ${RATE_LIMIT_NEW_RECIPES:-20}
+      RATE_LIMIT_SIGNIN: ${RATE_LIMIT_SIGNIN:-30}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    networks: [edge, backend]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      azurite:
+        condition: service_healthy
+      recipe-api:
+        condition: service_healthy
+
+  worker:
+    <<: *defaults
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      target: worker
+    image: recipe-hub-worker:local
+    mem_limit: ${WORKER_MEM_LIMIT:-512m}
+    read_only: true
+    tmpfs:
+      - /tmp
+    stop_grace_period: 30s
+    environment:
+      DATABASE_URL: *database-url
+      PG_POOL_MAX: ${PG_POOL_MAX:-10}
+      AZURE_STORAGE_CONNECTION_STRING: *storage
+      RECIPE_SERVICE_URL: http://recipe-api:8000
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    networks: [backend]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      azurite:
+        condition: service_healthy
+      recipe-api:
+        condition: service_healthy
+
+  # One-shot: applies pending SQL migrations, then exits.
+  migrate:
+    <<: *defaults
+    restart: "no"
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      target: migrate
+    image: recipe-hub-migrate:local
+    mem_limit: 512m
+    read_only: true
+    tmpfs:
+      - /tmp
+    environment:
+      DATABASE_URL: *database-url
+    networks: [backend]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  recipe-api:
+    <<: *defaults
+    build:
+      context: ../services/recipe-extraction
+    image: recipe-hub-recipe-api:local
+    mem_limit: ${RECIPE_API_MEM_LIMIT:-1g}
+    read_only: true
+    tmpfs:
+      - /tmp
+    environment:
+      CLASSROOM_AI_URL: ${CLASSROOM_AI_URL:?set CLASSROOM_AI_URL}
+      CLASSROOM_AI_KEY: ${CLASSROOM_AI_KEY:?set CLASSROOM_AI_KEY}
+      USDA_API_KEY: ${USDA_API_KEY:-}
+      PANOSCRIBE_URL: http://panoscribe-api:9000
+      SHARED_DIR: /shared
+      PANOSCRIBE_SHARED_DIR: /shared
+      MAX_VIDEO_SECONDS: ${MAX_VIDEO_SECONDS:-600}
+      CORS_ALLOWED_ORIGINS: ${EXTRACTION_CORS_ALLOWED_ORIGINS:-}
+    volumes:
+      - shared-videos:/shared
+    networks: [backend, egress]
+    depends_on:
+      panoscribe-api:
+        condition: service_healthy
+
+  panoscribe-api:
+    <<: *defaults
+    # Must be a linux/amd64 build pinned by digest, e.g. name@sha256:...
+    image: ${PANOSCRIBE_IMAGE:?set PANOSCRIBE_IMAGE to an amd64 Panoscribe image pinned by digest}
+    # The speech model (Whisper small, int8 on CPU) and OCR need ~3 GB.
+    mem_limit: ${PANOSCRIBE_MEM_LIMIT:-4g}
+    command: ["serve", "--host", "0.0.0.0", "--port", "9000"]
+    environment:
+      PANO_WHISPER_DEVICE: cpu
+      PANO_WHISPER_COMPUTE_TYPE: int8
+      PANO_OCR_DEVICE: cpu
+      PANO_WHISPER_MODEL: small
+    volumes:
+      - shared-videos:/shared:ro
+    # Egress only to download its speech/OCR models on first start.
+    networks: [backend, egress]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/healthz', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+
+  postgres:
+    <<: *defaults
+    image: postgres:17.12-alpine3.23
+    mem_limit: ${POSTGRES_MEM_LIMIT:-1g}
+    environment:
+      POSTGRES_USER: recipehub
+      POSTGRES_DB: recipehub
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks: [backend]
+    shm_size: 256mb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U recipehub -d recipehub"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  azurite:
+    <<: *defaults
+    image: mcr.microsoft.com/azure-storage/azurite:3.38.0
+    mem_limit: ${AZURITE_MEM_LIMIT:-512m}
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('net').connect(10000, '127.0.0.1').on('connect', () => process.exit(0)).on('error', () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    command:
+      - azurite
+      - --blobHost
+      - 0.0.0.0
+      - --queueHost
+      - 0.0.0.0
+      - --location
+      - /data
+      - --skipApiVersionCheck
+      - --disableProductStyleUrl
+    volumes:
+      - azurite-data:/data
+    networks: [backend]
+
+networks:
+  edge: {}
+  egress: {}
+  backend:
+    internal: true
+
+volumes:
+  caddy-data: {}
+  caddy-config: {}
+  postgres-data: {}
+  azurite-data: {}
+  shared-videos: {}

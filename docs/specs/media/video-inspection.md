@@ -12,7 +12,6 @@ provided by the configured video service.
 - `apps/web/app/api/recipes/extract/route.ts`
 - `apps/web/app/api/recipes/extract-link/route.ts`
 - `apps/web/components/RecipeCreator.tsx`
-- `apps/web/app/my-recipes/page.tsx`
 - `docker-compose.yml`
 - `services/recipe-extraction/main.py`
 
@@ -31,14 +30,10 @@ provided by the configured video service.
   provider returns.
 - Invalid JSON, missing configuration, unavailable videos, provider errors,
   and rate limits return the standard `{ error: { code, message } }` shape.
-- The My Recipes page's Create tab accepts a video link and sends it to the
-  inspection route. `/upload` redirects to that tab.
-  When the provider returns a downloadable video, the page automatically sends
-  the first option and its description to `POST /api/recipes/extract-link`.
-  The provider's raw JSON and video details are not displayed; the page shows
-  the extraction status and resulting recipe.
-- If automatic extraction fails after inspection, the page offers a retry
-  action without requiring the user to inspect the link again.
+- The Create screen (`/create`) does not call these routes directly; it
+  submits to `POST /api/recipes/jobs`, which inspects the link server-side
+  (see [share-link-create.md](../recipes/share-link-create.md)). The routes
+  below remain available as direct API endpoints.
 - `RECIPE_SERVICE_URL` may identify the service base URL or either extraction
   endpoint; the upload and link routes resolve their respective endpoint paths
   consistently.
@@ -98,7 +93,7 @@ provided by the configured video service.
 | Valid YouTube video URL | Calls the YouTube video details endpoint using its video ID. |
 | Valid Instagram post or reel URL | Calls the Instagram media details endpoint using its shortcode. |
 | Inspected response includes a downloadable video | Automatically downloads, transcribes, and generates a recipe from the first option, using its description as context, without displaying raw provider data. |
-| Completed Panoscribe job has speech and on-screen segments | Speech and OCR are both supplied to recipe generation; the page exposes the transcript and OCR candidates. |
+| Completed Panoscribe job has speech and on-screen segments | Speech and OCR are both supplied to recipe generation and stored with the recipe; the page does not display them. |
 | Inspected response has no supported downloadable video | Displays an error without displaying raw provider data. |
 | Automatic link extraction fails after inspection | Displays the error and offers recipe-generation retry. |
 | Local development starts with `pnpm dev` and Panoscribe on port 9000 | The Python extraction API uses Panoscribe through its host URL. |
@@ -115,7 +110,8 @@ provided by the configured video service.
   as recipe evidence.
 - Upload a video under 25 MB and confirm the API stores it in the shared
   directory, waits for Panoscribe, then returns a recipe with transcript and
-  OCR candidates. Verify the page displays the transcript and OCR details.
+  OCR candidates. Verify the page shows the recipe without a transcript or
+  OCR panel.
 - Submit a linked video below 250 MB and confirm it is streamed to the shared
   directory and processed. For a linked video over 250 MB, confirm the job
   fails with a message naming the 250 MB limit; direct uploads over 25 MB

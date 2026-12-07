@@ -1,3 +1,8 @@
+// One-off maintenance script: fills in missing creator credit (username,
+// name, profile link) for TikTok recipes saved before attribution existed.
+// Run with `pnpm exec tsx scripts/backfill-tiktok-attribution.ts` while the
+// database is up. Safe to re-run; it only fills empty fields.
+
 import {
   listTikTokSourcesMissingAttribution,
   updateVideoSourceAttribution,
@@ -5,6 +10,9 @@ import {
 import { prisma } from "@project/db";
 import { fetchSourceCreatorMetadata } from "../apps/web/lib/inspect-video";
 
+// Walks TikTok sources 50 at a time, looks up each video's creator, and
+// stores what it finds. Prints how many were updated and how many could not
+// be.
 async function main() {
   let afterId: string | undefined;
   let updated = 0;

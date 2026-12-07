@@ -1,9 +1,15 @@
-import { listPublishedRecipes } from "@project/domain";
+// GET /api/recipes/published?cursor=&limit= - published recipes for the home
+// page, newest first, one page at a time. No login required.
 
+import { listPublishedRecipes } from "@project/domain";
+import { dietaryTags, totalMinutes } from "../../../../lib/recipe-minutes";
+
+// Builds the standard { error: { code, message } } JSON response.
 function errorResponse(code: string, message: string, status: number) {
   return Response.json({ error: { code, message } }, { status });
 }
 
+// Checks limit (1-50), then returns { recipes, nextCursor }.
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const cursor = url.searchParams.get("cursor") ?? undefined;
@@ -32,7 +38,8 @@ export async function GET(request: Request) {
         image: recipe.coverImageKey
           ? `/api/recipes/media/${recipe.id}`
           : null,
-        category: "Video recipe",
+        totalMinutes: totalMinutes(recipe.recipe),
+        dietaryTags: dietaryTags(recipe.recipe),
         sourcePlatform:
           recipe.videoSource.sourcePlatform ?? recipe.videoSource.platform,
         sourceVideoUrl:

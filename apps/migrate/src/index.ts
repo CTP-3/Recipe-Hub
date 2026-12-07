@@ -7,6 +7,8 @@ import { applyMigrations } from "@project/db/migrate";
 const url =
   process.env.DATABASE_URL ?? "postgresql://postgres:postgres@127.0.0.1:5433/postgres";
 
+// Connects, applies any pending migrations, and exits. Exits with an error if
+// the database cannot be reached.
 async function main() {
   const client = new Client({ connectionString: url });
   await client.connect().catch(() => {

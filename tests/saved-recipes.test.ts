@@ -1,3 +1,6 @@
+// Saved-recipe schema and database helpers: validation rules, duplicate
+// saves, and owner scoping. Runs against an in-memory PGlite database.
+
 import { beforeAll, describe, expect, it } from "vitest";
 
 type SavedRecipeDomain = typeof import("@project/domain");

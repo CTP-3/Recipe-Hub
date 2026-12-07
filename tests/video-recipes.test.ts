@@ -1,3 +1,7 @@
+// Video recipe domain logic: URL normalisation and dedup identities (one
+// source per video for everyone), automatic publishing, admin unpublishing,
+// bookmarking, and completing or failing jobs. Runs against an in-memory PGlite database.
+
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 type VideoRecipeDomain = typeof import("@project/domain");
@@ -150,16 +154,19 @@ describe("video source identities", () => {
 });
 
 describe("persisted video recipes", () => {
-  it("uses the job token for a guest cover, saves without duplicating, and preserves cover attribution on regeneration", async () => {
+  const realRecipe = (title: string) => ({
+    title,
+    ingredients: [{ item: "beef", quantity: 1, unit: "lb", estimated: false }],
+    instructions: ["Bake until cooked."],
+  });
+
+  it("publishes a valid recipe as soon as it is made, and saves without duplicating", async () => {
     const sourceInfo = await domain.normalizeVideoUrl(
       "https://www.tiktok.com/@originalcook/video/7480001234567890123",
     );
     const accessToken = domain.createVideoAccessToken();
-    const source = await domain.createOrReuseVideoSource({
-      ...sourceInfo,
-      requestedById: null,
-      accessToken,
-    });
+    const source = await domain.createOrReuseVideoSource({ ...sourceInfo, requestedById: null, accessToken });
+    expect(source).toMatchObject({ kind: "queued", shouldQueue: true });
     await domain.updateVideoSourceAttribution(source.source.id, {
       sourcePlatform: "tiktok",
       sourceVideoUrl: sourceInfo.canonicalUrl,
@@ -170,77 +177,34 @@ describe("persisted video recipes", () => {
     });
     await domain.markVideoSourceProcessing(source.source.id);
     const generated = await domain.completeVideoSource(source.source.id, {
-      recipe: {
-        title: "Jamaican Meatloaf",
-        ingredients: [{ item: "beef", quantity: 1, unit: "lb", estimated: false }],
-        instructions: ["Bake until cooked."],
-      },
+      recipe: realRecipe("Jamaican Meatloaf"),
       coverImageKey: `${source.source.id}/cover.jpg`,
     });
+    expect(generated.visibility).toBe("PUBLIC");
 
-    await expect(
-      domain.getGeneratedRecipeForUser(generated.id, null),
-    ).resolves.toBeNull();
-    await expect(
-      domain.getGeneratedRecipeForUser(generated.id, null, accessToken),
-    ).resolves.toMatchObject({
+    // Public: anyone can read it, and it is on Explore.
+    await expect(domain.getGeneratedRecipeForUser(generated.id, null)).resolves.toMatchObject({
       coverImageKey: `${source.source.id}/cover.jpg`,
     });
+    await expect(domain.listPublishedRecipes()).resolves.toMatchObject({
+      recipes: expect.arrayContaining([expect.objectContaining({ id: generated.id })]),
+    });
 
-    const saved = await domain.saveGeneratedRecipeForUser(
-      ownerId,
-      generated.id,
-      accessToken,
-    );
-    const duplicate = await domain.saveGeneratedRecipeForUser(
-      ownerId,
-      generated.id,
-      accessToken,
-    );
+    const saved = await domain.saveGeneratedRecipeForUser(ownerId, generated.id, accessToken);
+    const duplicate = await domain.saveGeneratedRecipeForUser(ownerId, generated.id, accessToken);
     expect(duplicate?.id).toBe(saved?.id);
-
-    await expect(
-      domain.getSavedRecipeForUser(ownerId, saved!.id),
-    ).resolves.toMatchObject({
+    await expect(domain.getSavedRecipeForUser(ownerId, saved!.id)).resolves.toMatchObject({
       generatedRecipe: {
         id: generated.id,
-        coverImageKey: `${source.source.id}/cover.jpg`,
-        videoSource: {
-          sourceCreatorUsername: "originalcook",
-          sourceCreatorName: "Original Cook",
-          sourceVideoUrl: sourceInfo.canonicalUrl,
-        },
+        videoSource: { sourceCreatorUsername: "originalcook", sourceVideoUrl: sourceInfo.canonicalUrl },
       },
     });
-
-    await expect(
-      domain.queueRecipeRegeneration(ownerId, source.source.id),
-    ).resolves.toMatchObject({ status: "QUEUED" });
-    await domain.markVideoSourceProcessing(source.source.id);
-    await domain.completeVideoSource(source.source.id, {
-      recipe: {
-        title: "Jamaican Meatloaf",
-        ingredients: [],
-        instructions: ["Bake until cooked."],
-      },
+    // Saving never changes the shared recipe.
+    await expect(prisma.generatedRecipe.findUnique({ where: { id: generated.id } })).resolves.toMatchObject({
+      title: "Jamaican Meatloaf",
+      visibility: "PUBLIC",
     });
-
-    await expect(
-      domain.getGeneratedRecipeForUser(generated.id, ownerId),
-    ).resolves.toMatchObject({
-      coverImageKey: `${source.source.id}/cover.jpg`,
-      videoSource: {
-        sourceCreatorUsername: "originalcook",
-        sourceCreatorProfileUrl: "https://www.tiktok.com/@originalcook",
-      },
-    });
-    await expect(
-      domain.publishGeneratedRecipe(ownerId, generated.id, true),
-    ).resolves.toMatchObject({ visibility: "PUBLIC" });
-    const otherUserBookmark = await domain.saveGeneratedRecipeForUser(
-      otherUserId,
-      generated.id,
-    );
+    const otherUserBookmark = await domain.saveGeneratedRecipeForUser(otherUserId, generated.id);
     expect(otherUserBookmark?.id).toBeTruthy();
   });
 
@@ -269,119 +233,9 @@ describe("persisted video recipes", () => {
     expect(remaining.some((item) => item.id === source.source.id)).toBe(false);
   });
 
-  it("creates an owner-scoped job instead of returning 404 for another user's private cache entry", async () => {
-    const sourceInfo = await domain.normalizeVideoUrl(
-      "https://youtu.be/abcdefghi99",
-    );
-    const ownerToken = domain.createVideoAccessToken();
-    const ownerSource = await domain.createOrReuseVideoSource({
-      ...sourceInfo,
-      requestedById: ownerId,
-      accessToken: ownerToken,
-    });
-    await domain.updateVideoSourceAttribution(ownerSource.source.id, {
-      sourcePlatform: "youtube",
-      sourceVideoUrl: sourceInfo.canonicalUrl,
-      sourceVideoId: sourceInfo.videoId,
-      sourceCreatorUsername: "cook",
-      sourceCreatorName: "Cook",
-      sourceCreatorProfileUrl: "https://www.youtube.com/@cook",
-    });
-    await domain.markVideoSourceProcessing(ownerSource.source.id);
-    await domain.completeVideoSource(ownerSource.source.id, {
-      recipe: {
-        title: "Owner-only video recipe",
-        ingredients: [],
-        instructions: ["Cook."],
-      },
-    });
-
-    const otherToken = domain.createVideoAccessToken();
-    const otherUserSource = await domain.createOrReuseVideoSource({
-      ...sourceInfo,
-      requestedById: otherUserId,
-      accessToken: otherToken,
-    });
-    await domain.updateVideoSourceAttribution(otherUserSource.source.id, {
-      sourcePlatform: "youtube",
-      sourceVideoUrl: sourceInfo.canonicalUrl,
-      sourceVideoId: sourceInfo.videoId,
-      sourceCreatorUsername: "cook",
-      sourceCreatorName: "Cook",
-      sourceCreatorProfileUrl: "https://www.youtube.com/@cook",
-    });
-
-    expect(otherUserSource.shouldQueue).toBe(true);
-    expect(otherUserSource.source.id).not.toBe(ownerSource.source.id);
-    expect(otherUserSource.source.requestedById).toBe(otherUserId);
-    expect(otherUserSource.source.sourceHash).not.toBe(sourceInfo.sourceHash);
-    await expect(
-      domain.getVideoRecipeJob(ownerSource.source.id, otherUserId, otherToken),
-    ).resolves.toBeNull();
-    await expect(
-      domain.getVideoRecipeJob(otherUserSource.source.id, otherUserId, otherToken),
-    ).resolves.toMatchObject({ id: otherUserSource.source.id });
-
-    await domain.failVideoSource(otherUserSource.source.id, "Temporary failure.");
-    const retried = await domain.createOrReuseVideoSource({
-      ...sourceInfo,
-      requestedById: otherUserId,
-      accessToken: otherToken,
-    });
-    const duplicateRetry = await domain.createOrReuseVideoSource({
-      ...sourceInfo,
-      requestedById: otherUserId,
-      accessToken: otherToken,
-    });
-    expect(retried.source.id).toBe(otherUserSource.source.id);
-    expect(retried.shouldQueue).toBe(true);
-    expect(duplicateRetry.source.id).toBe(otherUserSource.source.id);
-    expect(duplicateRetry.shouldQueue).toBe(false);
-
-    await domain.markVideoSourceProcessing(otherUserSource.source.id);
-    const publicRecipe = await domain.completeVideoSource(
-      otherUserSource.source.id,
-      {
-        recipe: {
-          title: "Public video recipe",
-          ingredients: [],
-          instructions: ["Cook."],
-        },
-      },
-    );
-    await domain.publishGeneratedRecipe(otherUserId, publicRecipe.id, true);
-    const publicCache = await domain.createOrReuseVideoSource({
-      ...sourceInfo,
-      requestedById: null,
-      accessToken: domain.createVideoAccessToken(),
-    });
-    expect(publicCache.shouldQueue).toBe(false);
-    expect(publicCache.source.id).toBe(otherUserSource.source.id);
-    const unchangedAttribution = await domain.updateVideoSourceAttribution(
-      otherUserSource.source.id,
-      {
-        sourcePlatform: "youtube",
-        sourceVideoUrl: sourceInfo.canonicalUrl,
-        sourceVideoId: sourceInfo.videoId,
-        sourceCreatorUsername: "differentcreator",
-        sourceCreatorName: "Different Creator",
-        sourceCreatorProfileUrl: "https://www.youtube.com/@differentcreator",
-      },
-    );
-    expect(unchangedAttribution).toMatchObject({
-      sourceCreatorUsername: "cook",
-      sourceCreatorName: "Cook",
-    });
-  });
-
-  it("converges concurrent submissions, caches successful recipes, and scopes private access", async () => {
+  it("keeps one source per video for everyone: attach while running, already made when ready", async () => {
     const source = await domain.normalizeVideoUrl("https://youtu.be/abcdefghijk");
-    const accessToken = domain.createVideoAccessToken();
-    const input = {
-      ...source,
-      requestedById: ownerId,
-      accessToken,
-    };
+    const input = { ...source, requestedById: ownerId, accessToken: domain.createVideoAccessToken() };
     const [first, concurrent] = await Promise.all([
       domain.createOrReuseVideoSource(input),
       domain.createOrReuseVideoSource(input),
@@ -396,141 +250,115 @@ describe("persisted video recipes", () => {
       sourceCreatorName: "Original Chef",
       sourceCreatorProfileUrl: "https://www.youtube.com/@originalchef",
     });
-    await expect(
-      domain.updateVideoSourceAttribution(first.source.id, {
-        sourcePlatform: "youtube",
-        sourceVideoUrl: "https://www.youtube.com/watch?v=zyxwvutsrq1",
-        sourceVideoId: "zyxwvutsrq1",
-        sourceCreatorUsername: "unrelated",
-        sourceCreatorName: "Unrelated Creator",
-      }),
-    ).rejects.toThrow("does not match the stored source");
+
+    // Another user while it is queued: attached to the same job.
+    const otherInput = { ...source, requestedById: otherUserId, accessToken: domain.createVideoAccessToken() };
+    const attached = await domain.createOrReuseVideoSource(otherInput);
+    expect(attached).toMatchObject({ kind: "in_progress", shouldQueue: false });
+    expect(attached.source.id).toBe(first.source.id);
+    await expect(domain.getVideoRecipeJob(first.source.id, otherUserId, null)).resolves.toMatchObject({
+      id: first.source.id,
+    });
 
     await domain.markVideoSourceProcessing(first.source.id);
     const generated = await domain.completeVideoSource(first.source.id, {
       recipe: {
         title: "Test video recipe",
-        ingredients: [{ item: "Salmon", quantity: 2, unit: "fillets", estimated: true, said: "some salmon", notes: "Estimated" }],
+        ingredients: [{ item: "Salmon", quantity: 2, unit: "fillets", estimated: true, said: "some salmon" }],
         instructions: ["Bake until done."],
-        tips: ["Check for doneness."],
       },
       transcript: "Use some salmon.",
-      ocrCandidates: [{ time: 1, text: "400 F" }],
       model: "summarize",
     });
 
+    // The same video by its long form with tracking, from a guest: already made.
+    const longForm = await domain.normalizeVideoUrl("https://www.youtube.com/watch?v=abcdefghijk&si=tracking");
     const cached = await domain.createOrReuseVideoSource({
-      ...input,
+      ...longForm,
+      requestedById: null,
       accessToken: domain.createVideoAccessToken(),
     });
-    expect(cached.shouldQueue).toBe(false);
+    expect(cached).toMatchObject({ kind: "already_made", shouldQueue: false });
     expect(cached.source.generatedRecipe?.id).toBe(generated.id);
-    expect(cached.source).toMatchObject({
-      sourceCreatorUsername: "originalchef",
-      sourceCreatorName: "Original Chef",
-      sourceVideoUrl: "https://www.youtube.com/watch?v=abcdefghijk",
-    });
-    await expect(
-      domain.getGeneratedRecipeForUser(generated.id, otherUserId),
-    ).resolves.toBeNull();
-
-    const firstBookmark = await domain.saveGeneratedRecipeForUser(ownerId, generated.id);
-    const repeatedBookmark = await domain.saveGeneratedRecipeForUser(ownerId, generated.id);
-    expect(repeatedBookmark?.id).toBe(firstBookmark?.id);
-    await expect(
-      domain.getSavedRecipeForUser(ownerId, firstBookmark.id),
-    ).resolves.toMatchObject({
-      generatedRecipe: {
-        videoSource: {
-          sourceCreatorUsername: "originalchef",
-          sourceCreatorName: "Original Chef",
-          sourceVideoUrl: "https://www.youtube.com/watch?v=abcdefghijk",
-        },
-      },
-    });
-    await expect(domain.getGeneratedRecipeForUser(generated.id, otherUserId)).resolves.toBeNull();
-
-    const published = await domain.publishGeneratedRecipe(ownerId, generated.id, true);
-    expect(published?.visibility).toBe("PUBLIC");
-    await expect(
-      domain.getGeneratedRecipeForUser(generated.id, otherUserId),
-    ).resolves.toMatchObject({
-      videoSource: {
-        sourceCreatorUsername: "originalchef",
-        sourceCreatorName: "Original Chef",
-      },
-    });
-    await expect(
-      domain.getGeneratedRecipeForUser(generated.id, otherUserId),
-    ).resolves.toMatchObject({ id: generated.id });
-    await expect(domain.listPublishedRecipes()).resolves.toMatchObject({
-      recipes: expect.arrayContaining([
-        expect.objectContaining({ id: generated.id }),
-      ]),
-    });
+    expect(cached.source).toMatchObject({ sourceCreatorUsername: "originalchef" });
+    await expect(prisma.videoSource.count({ where: { videoId: "abcdefghijk" } })).resolves.toBe(1);
   });
 
-  it("does not publish uploaded sources", async () => {
-    const sourceHash = domain.hashUploadedVideo(new TextEncoder().encode("upload fixture"));
-    const accessToken = domain.createVideoAccessToken();
-    const source = await domain.createOrReuseVideoSource({
-      sourceType: "UPLOAD",
-      platform: null,
-      originalUrl: null,
-      canonicalUrl: null,
-      videoId: null,
-      sourceHash,
-      requestedById: ownerId,
-      accessToken,
+  it("retries a source that failed for a transient reason, once", async () => {
+    const sourceInfo = await domain.normalizeVideoUrl("https://youtu.be/abcdefghi99");
+    const token = domain.createVideoAccessToken();
+    const first = await domain.createOrReuseVideoSource({ ...sourceInfo, requestedById: ownerId, accessToken: token });
+    await domain.markVideoSourceProcessing(first.source.id);
+    await domain.failVideoSource(first.source.id, "Temporary failure.");
+
+    const retried = await domain.createOrReuseVideoSource({
+      ...sourceInfo,
+      requestedById: otherUserId,
+      accessToken: domain.createVideoAccessToken(),
     });
+    const duplicateRetry = await domain.createOrReuseVideoSource({
+      ...sourceInfo,
+      requestedById: otherUserId,
+      accessToken: domain.createVideoAccessToken(),
+    });
+    expect(retried).toMatchObject({ kind: "queued", shouldQueue: true });
+    expect(retried.source.id).toBe(first.source.id);
+    expect(duplicateRetry).toMatchObject({ kind: "in_progress", shouldQueue: false });
+    expect(duplicateRetry.source.id).toBe(first.source.id);
+  });
+
+  it("publishes uploads too and dedupes them by file bytes", async () => {
+    const upload = (bytes: string, requestedById: string | null) =>
+      domain.createOrReuseVideoSource({
+        sourceType: "UPLOAD",
+        platform: null,
+        originalUrl: null,
+        canonicalUrl: null,
+        videoId: null,
+        sourceHash: domain.hashUploadedVideo(new TextEncoder().encode(bytes)),
+        requestedById,
+        accessToken: domain.createVideoAccessToken(),
+      });
+    const source = await upload("upload fixture", ownerId);
     await domain.markVideoSourceProcessing(source.source.id);
-    const recipe = await domain.completeVideoSource(source.source.id, {
-      recipe: { title: "Private upload", ingredients: [], instructions: [] },
-    });
+    const recipe = await domain.completeVideoSource(source.source.id, { recipe: realRecipe("Uploaded stew") });
+    expect(recipe.visibility).toBe("PUBLIC");
 
-    await expect(
-      domain.publishGeneratedRecipe(ownerId, recipe.id, true),
-    ).resolves.toBeNull();
+    const same = await upload("upload fixture", otherUserId);
+    expect(same).toMatchObject({ kind: "already_made", shouldQueue: false });
+    expect(same.source.id).toBe(source.source.id);
+    const different = await upload("another file", otherUserId);
+    expect(different).toMatchObject({ kind: "queued", shouldQueue: true });
   });
 
-  it("allows only the recipe owner to queue one explicit link regeneration", async () => {
-    const sourceInfo = await domain.normalizeVideoUrl(
-      "https://youtu.be/zyxwvutsrq1",
-    );
-    const accessToken = domain.createVideoAccessToken();
+  it("lets an admin unpublish: gone from Explore and the public, kept for savers, still already made", async () => {
+    const sourceInfo = await domain.normalizeVideoUrl("https://youtu.be/zyxwvutsrq1");
     const source = await domain.createOrReuseVideoSource({
       ...sourceInfo,
       requestedById: ownerId,
-      accessToken,
+      accessToken: domain.createVideoAccessToken(),
     });
     await domain.markVideoSourceProcessing(source.source.id);
-    const recipe = await domain.completeVideoSource(source.source.id, {
-      recipe: {
-        title: "Regeneration fixture",
-        ingredients: [],
-        instructions: ["Cook."],
-      },
-    });
+    const recipe = await domain.completeVideoSource(source.source.id, { recipe: realRecipe("Taken down") });
+    await domain.saveGeneratedRecipeForUser(otherUserId, recipe.id);
 
-    await expect(
-      domain.queueRecipeRegeneration(otherUserId, source.source.id),
-    ).resolves.toBeNull();
-    const queued = await domain.queueRecipeRegeneration(ownerId, source.source.id);
-    expect(queued).toMatchObject({ id: source.source.id, status: "QUEUED" });
-    await expect(
-      domain.queueRecipeRegeneration(ownerId, source.source.id),
-    ).resolves.toBeNull();
+    await expect(domain.unpublishGeneratedRecipe(recipe.id)).resolves.toBe(true);
+    await expect(domain.unpublishGeneratedRecipe("missing")).resolves.toBe(false);
+    const { recipes } = await domain.listPublishedRecipes(undefined, 100);
+    expect(recipes.some((item) => item.id === recipe.id)).toBe(false);
+    await expect(domain.getGeneratedRecipeForUser(recipe.id, null)).resolves.toBeNull();
+    await expect(domain.getGeneratedRecipeForUser(recipe.id, otherUserId)).resolves.toMatchObject({ id: recipe.id });
 
-    await domain.markVideoSourceProcessing(source.source.id);
-    await domain.completeVideoSource(source.source.id, {
-      recipe: {
-        title: "Regeneration fixture updated",
-        ingredients: [],
-        instructions: ["Cook."],
-      },
+    const again = await domain.createOrReuseVideoSource({
+      ...sourceInfo,
+      requestedById: null,
+      accessToken: domain.createVideoAccessToken(),
     });
-    await expect(
-      domain.getGeneratedRecipeForUser(recipe.id, ownerId),
-    ).resolves.toMatchObject({ title: "Regeneration fixture updated" });
+    expect(again).toMatchObject({ kind: "already_made", shouldQueue: false });
+    // A stranger polling the job does not get the unpublished recipe.
+    await expect(domain.getVideoRecipeJob(source.source.id, null, null)).resolves.toMatchObject({
+      generatedRecipe: null,
+      unpublished: true,
+    });
   });
 });

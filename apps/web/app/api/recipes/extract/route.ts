@@ -9,14 +9,18 @@ export const runtime = "nodejs";
 const MAX_SIZE = 25 * 1024 * 1024;
 const EXTRACTION_TIMEOUT_MS = 15 * 60 * 1000;
 
+// Builds the standard { error: { code, message } } JSON response.
 function errorResponse(code: string, message: string, status: number) {
   return NextResponse.json({ error: { code, message } }, { status });
 }
 
+// True for a non-null object.
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object";
 }
 
+// True when the service returned a recipe with a title, ingredients and
+// instructions.
 function isValidRecipeResponse(value: unknown): boolean {
   if (!isRecord(value) || !isRecord(value.recipe)) return false;
 
@@ -29,6 +33,8 @@ function isValidRecipeResponse(value: unknown): boolean {
   );
 }
 
+// Checks the uploaded file (video type, max 25 MB), forwards it to the
+// extraction service, and returns the recipe or a safe error.
 export async function POST(request: NextRequest) {
   let formData: FormData;
   try {

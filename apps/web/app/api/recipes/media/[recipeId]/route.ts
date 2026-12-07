@@ -1,7 +1,12 @@
+// GET /api/recipes/media/:recipeId - serves a recipe's cover image from blob
+// storage, using the same read rules as the recipe itself. Public recipes are
+// cacheable; private ones are not.
+
 import { currentUserId } from "@project/auth";
 import { getGeneratedRecipeForUser } from "@project/domain";
 import { downloadAttachment } from "@project/services";
 
+// 404 unless the caller may read the recipe and it has a stored cover.
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ recipeId: string }> },

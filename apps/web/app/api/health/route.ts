@@ -5,6 +5,7 @@ import { prisma } from "@project/db";
 
 export const dynamic = "force-dynamic";
 
+// 200 when the database answers a trivial query, 503 otherwise.
 export async function GET() {
   try {
     await prisma.$queryRaw`SELECT 1`;

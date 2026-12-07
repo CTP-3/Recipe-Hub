@@ -1,3 +1,6 @@
+// currentUserId() returns the id from the Auth.js session, and null when
+// signed out.
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../packages/auth/src/auth", () => ({ auth: vi.fn() }));
