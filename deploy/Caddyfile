@@ -1,5 +1,6 @@
 # The only public entry point. Caddy obtains and renews HTTPS certificates for
-# SITE_ADDRESS (a domain whose DNS points at this server) automatically.
+# SITE_ADDRESS (a host name that resolves to this server: a domain, or
+# <ip-with-dashes>.sslip.io) automatically.
 {$SITE_ADDRESS} {
 	encode zstd gzip
 

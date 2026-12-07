@@ -1,13 +1,11 @@
-// Builds the URL of an endpoint on the Python extraction service: the direct
-// /extract and /extract-link routes and the USDA nutrition endpoints.
+// Builds the URL of a USDA nutrition endpoint on the Python extraction
+// service. (The worker calls /extract and /extract-link through
+// packages/services.)
 
-type RecipeServiceEndpoint =
-  | "extract"
-  | "extract-link"
-  | "nutrition/search"
-  | `nutrition/foods/${number}`;
+type RecipeServiceEndpoint = "nutrition/search" | `nutrition/foods/${number}`;
 
-// Endpoint suffixes that may already be on RECIPE_SERVICE_URL and are replaced.
+// Endpoint suffixes that may already be on RECIPE_SERVICE_URL (shared with the
+// worker) and are replaced.
 const KNOWN_ENDPOINT_SUFFIXES = [
   "/extract",
   "/extract-link",

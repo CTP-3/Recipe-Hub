@@ -24,6 +24,12 @@ extraction pipeline.
 | `postgres` | `postgres:17.12-alpine3.23` | backend | Database |
 | `azurite` | `mcr.microsoft.com/azure-storage/azurite:3.38.0` | backend | Blob + queue storage (ADR-0008 seam) |
 
+- The Compose project is `recipe-hub-prod` (`name:` in
+  `deploy/compose.yml`), distinct from the local development project. The
+  data volumes have fixed explicit names — `recipe-hub_postgres-data`,
+  `recipe-hub_azurite-data`, `recipe-hub_caddy-data`,
+  `recipe-hub_caddy-config` — that do not follow the project name and are
+  never changed.
 - Only `proxy` publishes ports (80, 443/tcp+udp). `backend` is an
   `internal` network with no internet route; `egress` exists only so the
   services that call third-party APIs can reach them.
@@ -67,14 +73,16 @@ extraction pipeline.
   (30 MB at the proxy), at most `MAX_VIDEO_SECONDS` (600) long by ffprobe;
   a file ffprobe cannot read is refused (415).
 - **Rate limits**, per client IP: web — starting an extraction
-  (`POST /api/recipes/jobs`, `/api/recipes/extract*`) and
+  (`POST /api/recipes/jobs`) and
   inspecting a link (`/api/media/inspect`, a paid provider call) 10 per
   10 minutes, signing in (`/api/auth/signin*`, `/api/auth/callback*`) 30
   per 10 minutes (`RATE_LIMIT_SIGNIN`), every other API call 300 per
   minute (`RATE_LIMIT_*`); new
   published recipes 20 per account (or guest IP) per 24 hours
   (`RATE_LIMIT_NEW_RECIPES`, see
-  [video-recipes.md](recipes/video-recipes.md)); extraction
+  [video-recipes.md](recipes/video-recipes.md)); link inspections 20 per
+  signed-in account per 24 hours (`RATE_LIMIT_INSPECTIONS`, see
+  [video-inspection.md](media/video-inspection.md)); extraction
   API — 30 extraction calls and 600 nutrition calls per minute per caller.
   Over the limit: 429 with `Retry-After` and the standard error shape.
 - **Timeouts** on every external call: RapidAPI 15 s, oEmbed and TikTok

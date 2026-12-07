@@ -1,7 +1,8 @@
 # Recipe Hub
 
-Recipe Hub helps people turn cooking videos into structured recipes they can
-save privately or choose to share on Explore. For a video link, the web app
+Recipe Hub helps people turn cooking videos into structured recipes. Every
+recipe that passes validation is published to Explore automatically; people
+save the ones they want to their cookbook. For a video link, the web app
 checks the source, puts an extraction job on a local queue, and a background
 worker sends the video through Panoscribe for speech and on-screen text. A
 recipe service then uses the configured Classroom AI endpoint to turn that
@@ -100,13 +101,13 @@ After pulling new code, run
 ## Try the video recipe flow
 
 1. Sign in with the team's Google OAuth setup using **Sign in**.
-2. Open **My Recipes**, choose **Create**, and paste a supported public
-   TikTok video link.
-3. Choose **Find or Generate Recipe** and wait for the background job.
-4. Review the generated recipe. Choose **Save Recipe** to keep it in **My
-   Recipes → Saved**.
-5. To share an eligible video recipe, use its explicit **Publish** action.
-   Publishing is not automatic. Published recipes appear on **Explore**.
+2. Choose **Create** and paste a public TikTok video link (or upload a
+   video of at most 25 MB).
+3. Choose **Make recipe** and wait for the background job.
+4. The finished recipe is published to **Explore** automatically — there is
+   no Publish toggle and no Regenerate. Choose **Save to cookbook** to keep
+   it in your cookbook. Only an admin (`ADMIN_EMAILS`) can unpublish a
+   recipe.
 
 The first live extraction also depends on the video being available to the
 configured link-inspection provider and on Panoscribe and Classroom AI being
@@ -144,8 +145,10 @@ Verified on a local Mac with the live services: TikTok link extraction, reuse of
 an earlier recipe, video upload, creator attribution, cover images, persistence
 across restarts, and recovery after the worker is killed.
 
-Only TikTok links are offered in the app. Not yet verified live: the browser
-flow of signing in, saving, and publishing, which has automated tests only.
+Only TikTok links are offered in the app. Checked by hand on the live site
+(<https://20-120-33-221.sslip.io>) on 2026-12-06: signing in, saving to the
+cookbook, and the shopping list. Automatic publishing to Explore has
+automated tests only.
 
 AI-generated amounts and times can be wrong; check them against the video.
 
@@ -176,9 +179,17 @@ certificates automatically. The contract is in
 [docs/specs/deploy.md](docs/specs/deploy.md) and the decision in
 [ADR-0012](docs/adr/0012-own-server-compose-deploy.md).
 
+**Live:** <https://20-120-33-221.sslip.io> — VM static IP `20.120.33.221`.
+[sslip.io](https://sslip.io) resolves `20-120-33-221.sslip.io` to that IP, so
+no DNS setup is needed and Caddy gets the certificate automatically.
+
 **VM:** Ubuntu 24.04 LTS, x64 (not Arm), 4+ vCPUs, 8 GB RAM (e.g.
-Standard_D4s_v5 / B4ms), 64 GB disk, a static public IP, and a domain whose
-DNS A record points at that IP.
+Standard_D4s_v5 / B4ms), 64 GB disk, a static public IP, and a host name
+that resolves to it: either `<ip-with-dashes>.sslip.io` or your own domain
+with a DNS A record.
+
+The steps use `/opt/recipe-hub` as the checkout folder; it can be anywhere.
+Every `docker compose` command below runs from its `deploy/` folder.
 
 1. **Network security group:** allow inbound 22 (SSH, from your IP only),
    80 and 443 (TCP and UDP). Deny everything else. Docker bypasses `ufw`,
@@ -211,10 +222,13 @@ DNS A record points at that IP.
    cd /opt/recipe-hub/deploy
    cp .env.example .env && chmod 600 .env
    ```
-   Fill in every value (`openssl rand -hex 32` for `POSTGRES_PASSWORD`,
+   Fill in every value (`SITE_ADDRESS=20-120-33-221.sslip.io` — the host
+   name only, no `https://`; `openssl rand -hex 32` for `POSTGRES_PASSWORD`,
    `openssl rand -base64 32` for `AUTH_SECRET`; `PANOSCRIBE_IMAGE` from
    step 4; `ADMIN_EMAILS` for who may unpublish). In Google Cloud Console
-   add the redirect URI `https://<your domain>/api/auth/callback/google`.
+   the OAuth client's authorized redirect URI must be exactly
+   `https://<SITE_ADDRESS>/api/auth/callback/google` (live:
+   `https://20-120-33-221.sslip.io/api/auth/callback/google`).
    A missing required value stops `docker compose` with its name.
 6. **Start:**
    ```sh
@@ -223,13 +237,14 @@ DNS A record points at that IP.
    ```
    Migrations run automatically (the `migrate` service) before the web app
    and worker start; each migration is one transaction.
-7. **Check:** `curl -I https://<your domain>/api/health` returns 200, and
-   from another machine only 80 and 443 answer (`nmap -Pn <your domain>`).
+7. **Check:** `curl -I https://<SITE_ADDRESS>/api/health` returns 200, and
+   from another machine only 80 and 443 answer (`nmap -Pn <SITE_ADDRESS>`).
 
-**Update:**
+**Update** (from your checkout, e.g. `/opt/recipe-hub`):
 ```sh
-cd /opt/recipe-hub && git fetch && git checkout <new tag or commit>
+git fetch && git checkout <new tag or commit>
 cd deploy
+mkdir -p ~/backups
 docker compose exec -T postgres pg_dump -U recipehub -Fc recipehub > ~/backups/recipehub-pre-update-$(date +%F).dump
 docker compose up -d --build
 ```
@@ -245,11 +260,25 @@ against, restore the backup taken before the update (below) first.
 keeps at most 5 × 10 MB of JSON logs under `/var/lib/docker/containers/`.
 
 **Backups:** the data lives in the `postgres-data` and `azurite-data`
-volumes. Database dump (run nightly from cron, and before every update):
+volumes. Database dump (run nightly from cron, and before every update),
+from the `deploy/` folder of your checkout, wherever it is:
 ```sh
-cd /opt/recipe-hub/deploy
+cd <checkout>/deploy        # e.g. /opt/recipe-hub/deploy
+mkdir -p ~/backups
 docker compose exec -T postgres pg_dump -U recipehub -Fc recipehub > ~/backups/recipehub-$(date +%F).dump
 ```
+Nightly, as the user that runs Docker: `crontab -e` and add one line (put
+your checkout path in place of `/opt/recipe-hub`; cron needs `%` escaped as
+`\%`). It dumps at 03:15 server time, writes to a temporary file first so a
+failed dump never looks like a good one, and only then deletes dumps older
+than 14 days:
+```cron
+15 3 * * * cd /opt/recipe-hub/deploy && mkdir -p "$HOME/backups" && docker compose exec -T postgres pg_dump -U recipehub -Fc recipehub > "$HOME/backups/recipehub.tmp" && mv "$HOME/backups/recipehub.tmp" "$HOME/backups/recipehub-$(date +\%F).dump" && find "$HOME/backups" -name 'recipehub-*.dump' -mtime +13 -delete
+```
+Check it ran with `ls -lt ~/backups | head`. The pruning also removes
+`recipehub-pre-update-*` dumps older than 14 days;
+copy any you want to keep off the VM first.
+
 Restore into a running stack:
 ```sh
 docker compose stop web worker
@@ -259,6 +288,42 @@ docker compose start web worker
 Copy dumps off the VM (e.g. `az storage blob upload`). Uploaded covers live
 in `azurite-data`; back it up with
 `docker run --rm -v recipe-hub_azurite-data:/data -v ~/backups:/b alpine tar czf /b/azurite-$(date +%F).tgz -C /data .`.
+
+**Cost protection.** Paid external calls for one **new** TikTok recipe:
+
+| Call | Count | When |
+|---|---|---|
+| RapidAPI video provider (`SMVD_RAPIDAPI_KEY`) | 1 | Create, before queueing (uploads skip it) |
+| Video download from the provider's host | 1, up to 3 | Worker; retried only on download/Panoscribe/network errors |
+| Classroom AI | 1, at most 2 | `summarize`, then `generate` only if the first answer is invalid; AI failures are never retried |
+| USDA FoodData Central (free key) | 0 at Create | Later, when a signed-in user opens the recipe: up to 3 per ingredient not already cached, then served from the database |
+
+Panoscribe runs on the VM (CPU only, no per-call cost). A video already
+made, or already in progress, costs no paid calls. Limits on Create:
+
+| Limit | Default | Scope | Setting |
+|---|---|---|---|
+| New recipes per 24 h | 20 | per account (counted in the database), guests per IP (in memory) | `RATE_LIMIT_NEW_RECIPES` |
+| Starting an extraction or inspecting a link | 10 per 10 min | per IP | `RATE_LIMIT_EXTRACTIONS`, `RATE_LIMIT_EXTRACTIONS_WINDOW_SECONDS` |
+| Link inspections (`POST /api/media/inspect`, sign-in required) | 20 per 24 h | per account (in memory) | `RATE_LIMIT_INSPECTIONS` |
+| Every other API call | 300 per min | per IP | `RATE_LIMIT_API_PER_MINUTE` |
+| Extraction API calls | 30 per min | per caller — in practice all of web + worker, so global | `RATE_LIMIT_EXTRACT_PER_MINUTE` in the extraction service (not passed through `deploy/compose.yml`) |
+| Worker | one job at a time | global | — |
+
+So one account costs at most about 40 RapidAPI calls (20 recipes plus 20
+inspections) and 40 Classroom AI calls a day. No route runs an extraction
+outside the queue. There is no global daily cap.
+
+**Compose project name:** `deploy/compose.yml` sets `name: recipe-hub-prod`,
+so it never clashes with local development (project `recipe-hub`). The data
+volumes keep their explicit original names (`recipe-hub_postgres-data`,
+`recipe-hub_azurite-data`, `recipe-hub_caddy-data`,
+`recipe-hub_caddy-config`), so a server deployed before the rename keeps
+its data. On that server's first update after the rename, run
+`docker compose down` (never `-v`) **before** `git checkout`, so the old
+`recipe-hub` containers release ports 80/443 and the database volume. Compose
+may then warn that a volume "was created for project recipe-hub"; that is
+expected.
 
 **Memory:** each service has a `mem_limit` (Panoscribe 4 GB, web, recipe
 API and Postgres 1 GB, the rest 512 MB or less), overridable in `.env`

@@ -15,8 +15,8 @@ describe("ruleFor", () => {
   it("puts extraction starts under the strict rule", () => {
     expect(ruleFor("POST", "/api/recipes/jobs")).toBe(EXTRACTION_RULE);
     expect(ruleFor("POST", "/api/recipes/jobs/abc/regenerate")).toBe(API_RULE); // route removed
-    expect(ruleFor("POST", "/api/recipes/extract")).toBe(EXTRACTION_RULE);
-    expect(ruleFor("POST", "/api/recipes/extract-link")).toBe(EXTRACTION_RULE);
+    expect(ruleFor("POST", "/api/recipes/extract")).toBe(API_RULE); // route removed
+    expect(ruleFor("POST", "/api/recipes/extract-link")).toBe(API_RULE); // route removed
     expect(ruleFor("POST", "/api/media/inspect")).toBe(EXTRACTION_RULE);
   });
   it("puts sign-in and OAuth callbacks under the sign-in rule, not the session poll", () => {

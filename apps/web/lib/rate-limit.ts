@@ -43,9 +43,17 @@ export const NEW_RECIPES_RULE: RateRule = {
   windowMs: 24 * 60 * 60 * 1000,
 };
 
+// Link inspections (a paid provider call) per signed-in account per 24
+// hours, checked by POST /api/media/inspect. Kept in memory, so a web restart
+// starts every count again.
+export const INSPECTIONS_RULE: RateRule = {
+  name: "inspections",
+  limit: envInt(process.env.RATE_LIMIT_INSPECTIONS, 20),
+  windowMs: 24 * 60 * 60 * 1000,
+};
+
 const EXTRACTION_PATHS = [
   /^\/api\/recipes\/jobs\/?$/,
-  /^\/api\/recipes\/extract(-link)?\/?$/,
   /^\/api\/media\/inspect\/?$/,
 ];
 
