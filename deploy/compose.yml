@@ -8,7 +8,12 @@
 # private networks: `backend` has no internet access at all; `egress` gives
 # outbound internet to the services that call third-party APIs.
 
-name: recipe-hub
+# Distinct from the local dev project (the root docker-compose.yml defaults to
+# "recipe-hub"), so running this file on a dev machine cannot replace the
+# local Panoscribe container. Volumes are named recipe-hub-prod_<volume>.
+# Renaming a project does not move its volumes: see README "Compose project
+# name" before changing this on a server that has data.
+name: recipe-hub-prod
 
 x-defaults: &defaults
   platform: linux/amd64

@@ -274,7 +274,39 @@ docker compose start web worker
 ```
 Copy dumps off the VM (e.g. `az storage blob upload`). Uploaded covers live
 in `azurite-data`; back it up with
-`docker run --rm -v recipe-hub_azurite-data:/data -v ~/backups:/b alpine tar czf /b/azurite-$(date +%F).tgz -C /data .`.
+`docker run --rm -v recipe-hub-prod_azurite-data:/data -v ~/backups:/b alpine tar czf /b/azurite-$(date +%F).tgz -C /data .`.
+
+**Compose project name:** `deploy/compose.yml` sets `name: recipe-hub-prod`,
+so its containers, networks and volumes (`recipe-hub-prod_postgres-data`,
+`recipe-hub-prod_azurite-data`, `recipe-hub-prod_caddy-data`, …) never clash
+with local development, whose project is `recipe-hub`. A server first
+deployed before this rename runs as project `recipe-hub` with volumes named
+`recipe-hub_*`. **Renaming a project does not move its volumes:** pulling the
+new compose file and running `docker compose up` would start an empty
+database next to the old one (and fail on ports 80/443 while the old stack
+runs). Do not apply the rename on a live server without a backup. Move the
+data once, from the `deploy/` folder, while still on the old commit:
+```sh
+mkdir -p ~/backups
+docker compose exec -T postgres pg_dump -U recipehub -Fc recipehub > ~/backups/recipehub-pre-rename-$(date +%F).dump
+docker run --rm -v recipe-hub_azurite-data:/data -v ~/backups:/b alpine tar czf /b/azurite-pre-rename-$(date +%F).tgz -C /data .
+docker compose down        # stops project recipe-hub; its volumes are kept
+for v in postgres-data azurite-data caddy-data caddy-config; do
+  docker volume create recipe-hub-prod_$v
+  docker run --rm -v recipe-hub_$v:/from:ro -v recipe-hub-prod_$v:/to alpine cp -a /from/. /to/
+done
+git fetch && git checkout <commit with the rename>
+docker compose up -d --build
+docker compose ps          # every service healthy; sign in and open a recipe
+```
+Copying `caddy-data` keeps the existing certificate, so Caddy does not have
+to request a new one. Compose may warn that a volume "already exists but was
+not created by Docker Compose"; that is expected. If it ever asks to
+recreate a volume, answer **No**. To roll back, `docker compose down`,
+check out the old commit and `docker compose up -d`: the old `recipe-hub_*`
+volumes are untouched. Once the new stack is verified, remove them with
+`docker volume rm recipe-hub_postgres-data recipe-hub_azurite-data
+recipe-hub_caddy-data recipe-hub_caddy-config recipe-hub_shared-videos`.
 
 **Memory:** each service has a `mem_limit` (Panoscribe 4 GB, web, recipe
 API and Postgres 1 GB, the rest 512 MB or less), overridable in `.env`
