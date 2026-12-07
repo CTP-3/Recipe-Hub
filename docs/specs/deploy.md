@@ -25,10 +25,11 @@ extraction pipeline.
 | `azurite` | `mcr.microsoft.com/azure-storage/azurite:3.38.0` | backend | Blob + queue storage (ADR-0008 seam) |
 
 - The Compose project is `recipe-hub-prod` (`name:` in
-  `deploy/compose.yml`), distinct from the local development project, so
-  volumes are `recipe-hub-prod_<volume>`. Renaming the project does not
-  move volumes; a rename on a server with data follows the migration steps
-  in the README.
+  `deploy/compose.yml`), distinct from the local development project. The
+  data volumes have fixed explicit names — `recipe-hub_postgres-data`,
+  `recipe-hub_azurite-data`, `recipe-hub_caddy-data`,
+  `recipe-hub_caddy-config` — that do not follow the project name and are
+  never changed.
 - Only `proxy` publishes ports (80, 443/tcp+udp). `backend` is an
   `internal` network with no internet route; `egress` exists only so the
   services that call third-party APIs can reach them.

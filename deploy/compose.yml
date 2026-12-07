@@ -10,9 +10,8 @@
 
 # Distinct from the local dev project (the root docker-compose.yml defaults to
 # "recipe-hub"), so running this file on a dev machine cannot replace the
-# local Panoscribe container. Volumes are named recipe-hub-prod_<volume>.
-# Renaming a project does not move its volumes: see README "Compose project
-# name" before changing this on a server that has data.
+# local Panoscribe container. The data volumes keep explicit names from before
+# this rename (see `volumes:` at the end), so the server keeps its data.
 name: recipe-hub-prod
 
 x-defaults: &defaults
@@ -237,9 +236,16 @@ networks:
   backend:
     internal: true
 
+# Explicit names: these hold the server's data and were created when the
+# project was still called "recipe-hub". Never rename them. shared-videos
+# holds only temporary files, so it follows the project name.
 volumes:
-  caddy-data: {}
-  caddy-config: {}
-  postgres-data: {}
-  azurite-data: {}
+  caddy-data:
+    name: recipe-hub_caddy-data
+  caddy-config:
+    name: recipe-hub_caddy-config
+  postgres-data:
+    name: recipe-hub_postgres-data
+  azurite-data:
+    name: recipe-hub_azurite-data
   shared-videos: {}
