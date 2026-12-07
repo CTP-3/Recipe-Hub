@@ -1,7 +1,8 @@
 # Recipe Hub
 
-Recipe Hub helps people turn cooking videos into structured recipes they can
-save privately or choose to share on Explore. For a video link, the web app
+Recipe Hub helps people turn cooking videos into structured recipes. Every
+recipe that passes validation is published to Explore automatically; people
+save the ones they want to their cookbook. For a video link, the web app
 checks the source, puts an extraction job on a local queue, and a background
 worker sends the video through Panoscribe for speech and on-screen text. A
 recipe service then uses the configured Classroom AI endpoint to turn that
@@ -100,13 +101,13 @@ After pulling new code, run
 ## Try the video recipe flow
 
 1. Sign in with the team's Google OAuth setup using **Sign in**.
-2. Open **My Recipes**, choose **Create**, and paste a supported public
-   TikTok video link.
-3. Choose **Find or Generate Recipe** and wait for the background job.
-4. Review the generated recipe. Choose **Save Recipe** to keep it in **My
-   Recipes → Saved**.
-5. To share an eligible video recipe, use its explicit **Publish** action.
-   Publishing is not automatic. Published recipes appear on **Explore**.
+2. Choose **Create** and paste a public TikTok video link (or upload a
+   video of at most 25 MB).
+3. Choose **Make recipe** and wait for the background job.
+4. The finished recipe is published to **Explore** automatically — there is
+   no Publish toggle and no Regenerate. Choose **Save to cookbook** to keep
+   it in your cookbook. Only an admin (`ADMIN_EMAILS`) can unpublish a
+   recipe.
 
 The first live extraction also depends on the video being available to the
 configured link-inspection provider and on Panoscribe and Classroom AI being
@@ -145,7 +146,8 @@ an earlier recipe, video upload, creator attribution, cover images, persistence
 across restarts, and recovery after the worker is killed.
 
 Only TikTok links are offered in the app. Not yet verified live: the browser
-flow of signing in, saving, and publishing, which has automated tests only.
+flow of signing in, saving, and automatic publishing to Explore, which has
+automated tests only.
 
 AI-generated amounts and times can be wrong; check them against the video.
 
