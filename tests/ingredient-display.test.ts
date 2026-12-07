@@ -23,4 +23,9 @@ describe("describeIngredient", () => {
   it("scales a real amount", () => {
     expect(describeIngredient({ name: "Rice", quantity: "1 1/2", unit: "cups" } as never, 2).amount).toBe("3 cups");
   });
+
+  it("does not show the internal \"count\" unit", () => {
+    expect(describeIngredient({ name: "eggs", quantity: 2, unit: "count" } as never, 1).amount).toBe("2");
+    expect(describeIngredient({ name: "eggs", quantity: "2", unit: "count" } as never, 2).amount).toBe("4");
+  });
 });

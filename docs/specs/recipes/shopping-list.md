@@ -46,7 +46,9 @@ and switching between lists is one tap.
   "350ml"); a range uses its upper end. A unit comes from the unit field or
   the quantity text. Text that is not an amount ("to taste") gives no
   quantity and no unit. Plain-text ingredients ("2 cups flour") split into
-  amount, unit and name.
+  amount, unit and name. The stored unit "count" (things counted by the
+  piece) is never shown: "eggs · 4", not "4 counts"; the recipe page does
+  the same.
 - **Shop screen** (`/shop`, the Shop tab):
   - Chips across the top, one per list (the recipe's title, newest first),
     scrollable sideways; the selected chip is filled. `?list=<id>` selects

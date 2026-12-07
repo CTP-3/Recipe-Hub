@@ -77,3 +77,12 @@ describe("display and editing", () => {
     expect(parseQuantityInput("0")).toBeUndefined();
   });
 });
+
+describe("the internal count unit", () => {
+  it("is dropped when building and when showing a list item", () => {
+    expect(toShoppingInput({ name: "eggs", quantity: 2, unit: "count" }, 2)).toEqual({ name: "eggs", quantity: 4, unit: null });
+    expect(formatShoppingAmount(4, "count")).toBe("4");
+    expect(formatShoppingAmount(4, "counts")).toBe("4");
+    expect(formatShoppingAmount(2, "fl_oz")).toBe("2 fl oz");
+  });
+});

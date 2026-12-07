@@ -23,6 +23,14 @@ const unitWord = (value: string) => value.toLowerCase().replace(/\./g, "").trim(
 const round = (value: number) => Math.round(value * 1000) / 1000;
 const clip = (value: string, max: number) => value.trim().slice(0, max).trim();
 
+// A stored unit as people read it: normalized "fl_oz" is "fl oz", and
+// "count" (things counted by the piece: "2 eggs") is no unit at all.
+export function displayUnit(unit: string | null | undefined): string | null {
+  const text = unit?.trim();
+  if (!text || /^counts?$/i.test(text)) return null;
+  return text.replace(/^fl_oz$/, "fl oz");
+}
+
 // One ingredient -> a list item, its amount multiplied by `factor`.
 // A range gives its upper end (buy enough); text that is not an amount
 // ("to taste", "unspecified") gives no quantity, and without a quantity the
@@ -45,8 +53,7 @@ export function toShoppingInput(item: IngredientLike, factor: number): ShoppingI
   const name = clip(item.name ?? item.item ?? "", MAX_NAME);
   if (!name) return null;
   let quantity: number | null = null;
-  // Stored units are normalized ("fl_oz"); lists show the readable form.
-  let unit = item.unit?.trim().replace(/^fl_oz$/, "fl oz") || null;
+  let unit = displayUnit(item.unit);
   if (typeof item.quantity === "number" && Number.isFinite(item.quantity) && item.quantity > 0) {
     quantity = item.quantity;
   } else if (typeof item.quantity === "string") {
@@ -82,7 +89,8 @@ export function toShoppingInputs(items: IngredientLike[], factor: number): Shopp
 const NO_PLURAL = new Set(["g", "kg", "mg", "ml", "l", "oz", "lb", "fl oz", "tbsp", "tsp", "large", "medium", "small", "whole"]);
 
 // "2 cloves", "1/2 cup", "200 g", "" (no amount, no unit), "pinch".
-export function formatShoppingAmount(quantity: number | null, unit: string | null): string {
+export function formatShoppingAmount(quantity: number | null, storedUnit: string | null): string {
+  const unit = displayUnit(storedUnit);
   const amount = quantity === null ? "" : formatAmount(quantity);
   if (!unit) return amount;
   const plural =

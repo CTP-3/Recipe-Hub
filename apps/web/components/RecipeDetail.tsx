@@ -17,7 +17,7 @@ import { NutritionCard, nutritionEstimate, useRecipeNutrition } from "./RecipeNu
 import { BackIcon, ClockIcon, MinusIcon, PlusIcon, ShareIcon, UserIcon } from "./icons";
 import { DISH_ART } from "./illustrations";
 import { baseServings, scaleQuantity } from "../lib/scale-quantity";
-import { formatShoppingAmount, toShoppingInput } from "../lib/shopping";
+import { displayUnit, formatShoppingAmount, toShoppingInput } from "../lib/shopping";
 import type { IngredientInput } from "../lib/nutrition-math";
 
 export type DetailIngredient =
@@ -90,8 +90,7 @@ export function describeIngredient(item: DetailIngredient, factor: number) {
   const scaled = String(
     scaleQuantity(typeof item.quantity === "string" ? item.quantity.trim() : (item.quantity as number), factor),
   );
-  // Stored units are normalized ("fl_oz"); show the readable form.
-  const unit = known(item.unit ?? null) ? item.unit!.trim().replace(/^fl_oz$/, "fl oz") : "";
+  const unit = known(item.unit ?? null) ? (displayUnit(item.unit) ?? "") : "";
   const amount = unit && !endsWithUnit(scaled, unit) ? `${scaled} ${unit}` : scaled;
   return { name, amount, estimated: item.estimated === true };
 }
