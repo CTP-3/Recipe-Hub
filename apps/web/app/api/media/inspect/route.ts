@@ -1,20 +1,32 @@
 // POST /api/media/inspect { url } - checks that a video link is supported and
 // returns what the download provider knows about it (title, formats,
-// creator). No login required. See docs/specs/media/video-inspection.md.
+// creator). Signed-in users only (401 otherwise); each call that reaches the
+// provider counts toward RATE_LIMIT_INSPECTIONS per account per 24 hours.
+// See docs/specs/media/video-inspection.md.
 
+import { currentUserId } from "@project/auth";
 import { inspectVideoUrl } from "../../../../lib/inspect-video";
+import { INSPECTIONS_RULE, RateLimiter } from "../../../../lib/rate-limit";
 import { normalizeVideoUrl } from "@project/domain";
 
 export const dynamic = "force-dynamic";
+
+// Per-account counters (keyed by user id, not IP).
+const inspections = new RateLimiter();
 
 // Builds the standard { error: { code, message } } JSON response.
 function errorResponse(code: string, message: string, status: number) {
   return Response.json({ error: { code, message } }, { status });
 }
 
-// Validates the body, normalises the URL, then asks the provider about the
-// canonical video.
+// Requires a session, validates the body, normalises the URL, counts the call
+// against the account's daily cap, then asks the provider about the video.
 export async function POST(request: Request) {
+  const userId = await currentUserId();
+  if (!userId) {
+    return errorResponse("UNAUTHENTICATED", "Authentication required.", 401);
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -31,9 +43,9 @@ export async function POST(request: Request) {
   ) {
     return errorResponse("INVALID_URL", "Provide a video URL.", 400);
   }
+  let canonicalUrl: string;
   try {
-    const normalized = await normalizeVideoUrl(body.url);
-    return inspectVideoUrl(normalized.canonicalUrl);
+    canonicalUrl = (await normalizeVideoUrl(body.url)).canonicalUrl;
   } catch (error) {
     return errorResponse(
       "INVALID_URL",
@@ -43,4 +55,13 @@ export async function POST(request: Request) {
       400,
     );
   }
+
+  const hit = inspections.hit(INSPECTIONS_RULE, userId);
+  if (!hit.ok) {
+    return Response.json(
+      { error: { code: "RATE_LIMITED", message: "You've checked a lot of videos today. Try again tomorrow." } },
+      { status: 429, headers: { "Retry-After": String(hit.retryAfter) } },
+    );
+  }
+  return inspectVideoUrl(canonicalUrl);
 }

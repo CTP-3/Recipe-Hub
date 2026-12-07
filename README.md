@@ -304,12 +304,14 @@ made, or already in progress, costs no paid calls. Limits on Create:
 |---|---|---|---|
 | New recipes per 24 h | 20 | per account (counted in the database), guests per IP (in memory) | `RATE_LIMIT_NEW_RECIPES` |
 | Starting an extraction or inspecting a link | 10 per 10 min | per IP | `RATE_LIMIT_EXTRACTIONS`, `RATE_LIMIT_EXTRACTIONS_WINDOW_SECONDS` |
+| Link inspections (`POST /api/media/inspect`, sign-in required) | 20 per 24 h | per account (in memory) | `RATE_LIMIT_INSPECTIONS` |
 | Every other API call | 300 per min | per IP | `RATE_LIMIT_API_PER_MINUTE` |
 | Extraction API calls | 30 per min | per caller — in practice all of web + worker, so global | `RATE_LIMIT_EXTRACT_PER_MINUTE` in the extraction service (not passed through `deploy/compose.yml`) |
 | Worker | one job at a time | global | — |
 
-So one account costs at most about 20 RapidAPI calls and 40 Classroom AI
-calls a day through Create. There is no global daily cap.
+So one account costs at most about 40 RapidAPI calls (20 recipes plus 20
+inspections) and 40 Classroom AI calls a day. No route runs an extraction
+outside the queue. There is no global daily cap.
 
 **Compose project name:** `deploy/compose.yml` sets `name: recipe-hub-prod`,
 so its containers, networks and volumes (`recipe-hub-prod_postgres-data`,

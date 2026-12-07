@@ -4,20 +4,30 @@ type: feature
 # Video links return provider metadata and media details
 
 ## Why
-Users can submit a public video link and retrieve the details and media options
-provided by the configured video service.
+Signed-in users can submit a public video link and retrieve the details and
+media options provided by the configured video service. Each lookup is a paid
+provider call, so it is limited per account.
 
 ## Where it lives
 - `apps/web/app/api/media/inspect/route.ts`
-- `apps/web/app/api/recipes/extract/route.ts`
-- `apps/web/app/api/recipes/extract-link/route.ts`
+- `apps/web/lib/rate-limit.ts` — `INSPECTIONS_RULE`.
 - `apps/web/components/RecipeCreator.tsx`
+- `packages/services/src/recipe-extraction.ts` — the worker's calls to the
+  extraction service.
+- Tests: `tests/media-inspect-route.test.ts`.
 - `docker-compose.yml`
 - `services/recipe-extraction/main.py`
 
 ## Behavior
 - `POST /api/media/inspect` accepts a JSON body containing a `url`.
-- The route derives the current user before processing the request.
+- The route requires a signed-in user; without a session it returns 401
+  `UNAUTHENTICATED` before reading the body or calling the provider.
+- Each request that reaches the provider counts toward
+  `RATE_LIMIT_INSPECTIONS` (default 20) per account per 24 hours, kept in
+  the web process's memory (a restart starts the count again). Over it:
+  429 `RATE_LIMITED` with `Retry-After`. Requests rejected earlier (bad JSON,
+  unsupported URL) do not count. The per-IP extraction limit in
+  [deploy.md](../deploy.md) applies as well.
 - Only HTTPS links on supported YouTube, TikTok, and Instagram hostnames are
   accepted. Unknown hosts, credentials in the URL, malformed links, and
   unrecognized video URL formats receive a 400 error.
@@ -32,12 +42,13 @@ provided by the configured video service.
   and rate limits return the standard `{ error: { code, message } }` shape.
 - The Create screen (`/create`) does not call these routes directly; it
   submits to `POST /api/recipes/jobs`, which inspects the link server-side
-  (see [share-link-create.md](../recipes/share-link-create.md)). The routes
-  below remain available as direct API endpoints.
+  (see [share-link-create.md](../recipes/share-link-create.md)). There are no
+  web routes that run an extraction directly; only the worker calls the
+  extraction service's `/extract` and `/extract-link`.
 - `RECIPE_SERVICE_URL` may identify the service base URL or either extraction
-  endpoint; the upload and link routes resolve their respective endpoint paths
+  endpoint; the worker resolves the upload and link endpoint paths
   consistently.
-- The upload route forwards MP4, MOV, WebM, or M4V files up to 25 MB to the
+- The worker sends uploaded MP4, MOV, WebM, or M4V files up to 25 MB to the
   extraction service. The service writes each video to the shared directory
   with a random filename and removes it after processing.
 - The extraction service submits the shared file to Panoscribe with OCR
@@ -77,7 +88,7 @@ provided by the configured video service.
   finish reason, and validation outcome without logging prompt or credential
   contents. The returned recipe preserves ingredient quantity estimates and
   spoken wording while mapping steps and times to the existing page response.
-  The web extraction routes allow 15 minutes for transcription and generation.
+  The worker allows 15 minutes for transcription and generation.
 - Link extraction streams media up to 250 MB from the approved provider host
   into the shared directory without following redirects and supplies the
   provider description as additional recipe evidence. It rejects a larger
@@ -89,6 +100,9 @@ provided by the configured video service.
 
 | State / input | Behavior |
 |---|---|
+| Signed-out request | 401 `UNAUTHENTICATED`; no provider call. |
+| 21st inspection from one account in 24 h | 429 `RATE_LIMITED` with `Retry-After`; no provider call. Other accounts are unaffected. |
+| `POST /api/recipes/extract` or `/api/recipes/extract-link` | 404 (routes removed). |
 | Valid public TikTok video URL | Calls the TikTok details endpoint and returns `{ platform: "tiktok", result }`. |
 | Valid YouTube video URL | Calls the YouTube video details endpoint using its video ID. |
 | Valid Instagram post or reel URL | Calls the Instagram media details endpoint using its shortcode. |
@@ -103,8 +117,10 @@ provided by the configured video service.
 ## Verify
 - Run `pnpm test && pnpm typecheck && pnpm build`.
 - Run `.venv/bin/python -m unittest discover -s services/recipe-extraction -p 'test_*.py'`.
+- `curl -i -X POST -H 'content-type: application/json' -d '{"url":"https://www.tiktok.com/@a/video/1"}' http://localhost:3000/api/media/inspect`
+  without a session returns 401.
 - With `SMVD_RAPIDAPI_KEY` configured in `apps/web/.env.local`, submit one
-  supported URL to `/api/media/inspect` and confirm the result includes the
+  supported URL to `/api/media/inspect` while signed in and confirm the result includes the
   provider's description and media information. Generate a recipe and confirm
   the video is downloaded, transcribed, and the description and OCR are used
   as recipe evidence.
