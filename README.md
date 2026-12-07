@@ -288,6 +288,29 @@ Copy dumps off the VM (e.g. `az storage blob upload`). Uploaded covers live
 in `azurite-data`; back it up with
 `docker run --rm -v recipe-hub-prod_azurite-data:/data -v ~/backups:/b alpine tar czf /b/azurite-$(date +%F).tgz -C /data .`.
 
+**Cost protection.** Paid external calls for one **new** TikTok recipe:
+
+| Call | Count | When |
+|---|---|---|
+| RapidAPI video provider (`SMVD_RAPIDAPI_KEY`) | 1 | Create, before queueing (uploads skip it) |
+| Video download from the provider's host | 1, up to 3 | Worker; retried only on download/Panoscribe/network errors |
+| Classroom AI | 1, at most 2 | `summarize`, then `generate` only if the first answer is invalid; AI failures are never retried |
+| USDA FoodData Central (free key) | 0 at Create | Later, when a signed-in user opens the recipe: up to 3 per ingredient not already cached, then served from the database |
+
+Panoscribe runs on the VM (CPU only, no per-call cost). A video already
+made, or already in progress, costs no paid calls. Limits on Create:
+
+| Limit | Default | Scope | Setting |
+|---|---|---|---|
+| New recipes per 24 h | 20 | per account (counted in the database), guests per IP (in memory) | `RATE_LIMIT_NEW_RECIPES` |
+| Starting an extraction or inspecting a link | 10 per 10 min | per IP | `RATE_LIMIT_EXTRACTIONS`, `RATE_LIMIT_EXTRACTIONS_WINDOW_SECONDS` |
+| Every other API call | 300 per min | per IP | `RATE_LIMIT_API_PER_MINUTE` |
+| Extraction API calls | 30 per min | per caller — in practice all of web + worker, so global | `RATE_LIMIT_EXTRACT_PER_MINUTE` in the extraction service (not passed through `deploy/compose.yml`) |
+| Worker | one job at a time | global | — |
+
+So one account costs at most about 20 RapidAPI calls and 40 Classroom AI
+calls a day through Create. There is no global daily cap.
+
 **Compose project name:** `deploy/compose.yml` sets `name: recipe-hub-prod`,
 so its containers, networks and volumes (`recipe-hub-prod_postgres-data`,
 `recipe-hub-prod_azurite-data`, `recipe-hub-prod_caddy-data`, …) never clash
