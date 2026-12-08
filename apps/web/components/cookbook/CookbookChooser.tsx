@@ -68,7 +68,13 @@ export default function CookbookChooser({
 
   return (
     <>
-      <Sheet open={open && !creating} onClose={onClose} title="Save to cookbook">
+        <Sheet
+        open={open && !creating}
+        onClose={() => {
+          if (!creating) onClose();
+        }}
+        title="Save to cookbook"
+        >
         <p className="text-sm text-ink-soft">Saved to your Recipes. Add it to a cookbook too?</p>
         {error && (
           <p role="alert" className="mt-3 text-sm font-bold text-terracotta-dark">
