@@ -99,8 +99,10 @@ estimate only when it can stand behind it, and show nothing otherwise.
   estimate — signed out, loading, lookup failed, or too little counted —
   there is no button, section, placeholder or error; the rest of the recipe
   always renders.
-- Ingredient rows repeated exactly (same name, amount and unit; see
-  [cookbook.md](cookbook.md)) are looked up and counted once.
+- The estimate covers the ingredients of every section of a multi-part
+  recipe. Ingredient rows repeated exactly within one section (same name,
+  amount and unit; see [cookbook.md](cookbook.md)) are looked up and counted
+  once; the same row in two sections is counted in each.
 - Ingredient rows are not interactive; there is no per-ingredient lookup
   sheet, search or "Use this" control.
 - The USDA key stays in the Python service's environment and is sent in the

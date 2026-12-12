@@ -184,6 +184,61 @@ describe("PUT /api/admin/recipes/:id", () => {
     expect((await read()).title).toBe("Fried Rice");
   });
 
+  it("saves sections, numbering steps from 1 within each, and the page schema accepts them", async () => {
+    const response = await send(recipeId, {
+      ...VALID,
+      ingredients: [
+        { name: "flour", quantity: "4", unit: "cups", section: "Dough" },
+        { name: "butter", quantity: "1/2", unit: "cup", section: " Filling " },
+        { name: "salt", quantity: null, unit: null, section: "  " },
+      ],
+      steps: [
+        { text: "Mix.", section: "Dough" },
+        { text: "Rise.", section: "Dough" },
+        { text: "Spread.", section: "Filling" },
+        "Bake.",
+      ],
+    });
+    expect(response.status).toBe(204);
+
+    const recipe = (await read()).recipe as Record<string, unknown>;
+    expect(recipe.ingredients).toEqual([
+      { name: "flour", quantity: 4, unit: "cups", estimated: false, said: null, notes: null, section: "Dough" },
+      { name: "butter", quantity: "1/2", unit: "cup", estimated: false, said: null, notes: null, section: "Filling" },
+      { name: "salt", quantity: null, unit: null, estimated: false, said: null, notes: null },
+    ]);
+    expect(recipe.instructions).toEqual([
+      { step: 1, instruction: "Mix.", section: "Dough" },
+      { step: 2, instruction: "Rise.", section: "Dough" },
+      { step: 1, instruction: "Spread.", section: "Filling" },
+      { step: 1, instruction: "Bake." },
+    ]);
+    expect(recipe.steps).toEqual(["Mix.", "Rise.", "Spread.", "Bake."]);
+    const page = domain.savedRecipePayloadSchema.safeParse({ recipe, transcript: "", ocrCandidates: [], model: "" });
+    expect(page.success).toBe(true);
+  });
+
+  it.each([
+    [[{ text: "Mix.", section: "Dough" }, { text: "Spread.", section: "Filling" }, { text: " ", section: "Filling" }], "Filling, step 2 is empty."],
+    [[{ text: "Mix.", section: "Dough" }, { text: "x".repeat(10_001), section: "Dough" }], "Dough, step 2 is too long (10 000 characters at most)."],
+    [[{ text: "Mix.", section: "D".repeat(101) }], "Step 1's section name is too long (100 characters at most)."],
+    [["Mix.", "  "], "Step 2 is empty."],
+  ])("names the section in a step error (%#)", async (steps, message) => {
+    const response = await send(recipeId, { ...VALID, steps });
+    expect(await response.json()).toEqual({ error: { code: "INVALID_REQUEST", message } });
+  });
+
+  it("names the section in an ingredient error", async () => {
+    const response = await send(recipeId, {
+      ...VALID,
+      ingredients: [
+        { name: "flour", quantity: null, unit: null, section: "Dough" },
+        { name: "", quantity: null, unit: null, section: "Icing" },
+      ],
+    });
+    expect(await response.json()).toEqual({ error: { code: "INVALID_REQUEST", message: "Icing, ingredient 1 needs a name." } });
+  });
+
   it("refuses a body that is not JSON with 400", async () => {
     expect((await send(recipeId, "{nope")).status).toBe(400);
   });

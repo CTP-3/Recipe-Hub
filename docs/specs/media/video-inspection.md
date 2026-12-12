@@ -54,8 +54,12 @@ provider call, so it is limited per account.
 - The extraction service submits the shared file to Panoscribe with OCR
   enabled, polls the returned job for up to 10 minutes, and separates the
   completed job's `SPEECH` and `ON-SCREEN` segments. Both the transcript and
-  up to 40 timestamped OCR candidates are supplied as untrusted recipe evidence and
-  returned to the page for review. Repeated OCR strings are deduplicated after
+  the timestamped OCR candidates are supplied as untrusted recipe evidence and
+  returned to the page for review. OCR evidence is capped at 12 000
+  characters in total, not at a number of lines; when the candidates exceed
+  it, lines are kept evenly spread across the whole video in time order, so
+  the last part of a video (for example a filling or icing shown only on
+  screen) always reaches the model. Repeated OCR strings are deduplicated after
   case and whitespace normalization, retaining the first timestamp. The
   documented Panoscribe job request exposes an OCR toggle, not a sampling
   interval; the integration does not request individual frame sampling.
@@ -79,7 +83,16 @@ provider call, so it is limited per account.
   for a port. The web app and worker use the local port 8001 by default;
   `RECIPE_SERVICE_URL` can override it.
 - Recipe generation uses the server-only `CLASSROOM_AI_URL` and
-  `CLASSROOM_AI_KEY` settings. It requests a strict JSON schema from the
+  `CLASSROOM_AI_KEY` settings. The schema holds the recipe as a list of
+  `sections`, each `{ name, ingredients, steps }`. The prompt tells the model
+  to return every component the video makes (for example Dough, Filling and
+  Icing for cinnamon rolls), each as its own section with its own
+  ingredients and steps, and to return a single section with a null name for
+  a single-part recipe. A section heading is a section name, never a step.
+  `map_recipe_to_legacy` flattens the sections, in order, into the stored
+  `ingredients` and `instructions` lists and tags each row with its
+  `section` name, numbering steps from 1 within each section; a recipe with only one section stores no section names, so
+  a single-part recipe is stored exactly as before. It requests a strict JSON schema from the
   `summarize` model first, then tries `generate` once if the response is
   invalid JSON, filtered, or does not validate. Requests allow 8,192 output
   tokens (`RECIPE_MAX_OUTPUT_TOKENS`). The prompt keeps the answer short:
@@ -94,11 +107,12 @@ provider call, so it is limited per account.
   response is also cut off, extraction fails with 422 "This video is too long
   to turn into a recipe." An estimate without an amount becomes an unknown
   quantity, and a unit already stated in the quantity is dropped. The prompt
-  tells the model to list each ingredient once (separate amounts of the same ingredient for
-  different parts of the recipe stay separate rows, with the part in notes),
-  and `map_recipe_to_legacy` drops exact repeats — rows whose name (ignoring
-  case, extra spaces and trailing punctuation), quantity and unit match an
-  earlier row — keeping the first. SDK retries are disabled,
+  tells the model to list each ingredient once within a section (the same
+  ingredient in two sections, such as butter in the dough and the filling,
+  is one row in each), and `map_recipe_to_legacy` drops exact repeats within
+  a section — rows whose name (ignoring case, extra spaces and trailing
+  punctuation), quantity and unit match an earlier row of the same section —
+  keeping the first. SDK retries are disabled,
   rate-limit responses stop the fallback, and each attempt logs its model,
   whether it was compact, finish reason, and validation outcome without logging prompt or credential
   contents. The returned recipe preserves ingredient quantity estimates and
@@ -125,6 +139,9 @@ provider call, so it is limited per account.
 | Completed Panoscribe job has speech and on-screen segments | Speech and OCR are both supplied to recipe generation and stored with the recipe; the page does not display them. |
 | Inspected response has no supported downloadable video | Displays an error without displaying raw provider data. |
 | Automatic link extraction fails after inspection | Displays the error and offers recipe-generation retry. |
+| Video makes cinnamon rolls with dough, filling and icing | Three sections; every ingredient and step of all three is stored, each row tagged Dough, Filling or Icing. |
+| Single-part video | One section with a null name; stored rows carry no section, the same as before sections existed. |
+| Ingredient-only overlays run past the 40th OCR line | Lines from the whole video reach the model, within the 12 000-character OCR cap. |
 | Classroom AI answer is cut off by the output limit | Retried once on the same model with the compact instruction; a valid compact answer becomes the recipe. |
 | Compact answer is also cut off | Extraction fails with 422 "This video is too long to turn into a recipe."; the job shows that message. |
 | Local development starts with `pnpm dev` and Panoscribe on port 9000 | The Python extraction API uses Panoscribe through its host URL. |
@@ -150,6 +167,11 @@ provider call, so it is limited per account.
   fails with a message naming the 250 MB limit; direct uploads over 25 MB
   remain rejected.
 - Submit a URL from an unsupported host and confirm the route returns 400.
+- The section tests in `services/recipe-extraction/test_main.py` cover a
+  multi-component fixture (every section's ingredients and steps survive
+  validation and mapping, in order, tagged), a single-section recipe mapping
+  with no section names, de-duplication within but not across sections, and
+  OCR sampling that keeps the end of the video.
 - The truncation tests in `services/recipe-extraction/test_main.py` cover the
   compact retry, the too-long 422, and that no request repeats unchanged. On
   a running stack, set `RECIPE_MAX_OUTPUT_TOKENS=64` for the extraction
@@ -164,6 +186,12 @@ provider call, so it is limited per account.
   and does not follow redirects, limiting server-side downloads to provider
   media URLs. It writes media to disk in bounded chunks and enforces a 250 MB
   maximum; direct uploads retain their separate 25 MB limit.
+- Sections are rows tagged with a name rather than a nested stored
+  structure: every reader that walks the flat `ingredients` and
+  `instructions` lists (scaler, nutrition, shopping list, older code) keeps
+  seeing every row, and stored recipes without sections need no migration.
+  The model itself returns nested sections, because asking for each
+  component as its own object is what makes it return all of them.
 - On truncation the retry changes the request (compact instruction) rather
   than the model or the budget: the same budget on another model is cut off
   the same way, and the endpoint's maximum output is not documented, so the

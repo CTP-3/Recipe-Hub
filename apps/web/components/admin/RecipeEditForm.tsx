@@ -1,9 +1,10 @@
 "use client";
 
 // Admin edit form for a shared recipe (/recipe/:id/edit): title, description,
-// prep/cook minutes, servings; ingredient rows (name, amount, unit) with add
-// and remove; steps with add, remove and move up/down; tips with add and
-// remove. Save sends PUT /api/admin/recipes/:id and returns to the recipe;
+// prep/cook minutes, servings; ingredient rows (name, amount, unit, section)
+// with add and remove; steps (text, section) with add, remove and move
+// up/down; tips with add and remove. Sections suggest the recipe's existing
+// names, and a new row takes the section of the last row. Save sends PUT /api/admin/recipes/:id and returns to the recipe;
 // Cancel returns without saving. Every control is a labelled button or input
 // of at least 44px. See docs/specs/recipes/video-recipes.md.
 import Link from "next/link";
@@ -15,10 +16,14 @@ import {
   ingredientRow,
   move,
   newKey,
+  capitalize,
+  rowLabels,
+  sectionNames,
   toEditBody,
   type EditForm,
   type FieldErrors,
   type IngredientRow,
+  type StepRow,
   type TextRow,
 } from "../../lib/recipe-edit-form";
 
@@ -51,17 +56,27 @@ export default function RecipeEditForm({ recipeId, initial }: { recipeId: string
   const setIngredient = (key: string, change: Partial<IngredientRow>) =>
     set("ingredients", form.ingredients.map((row) => (row.key === key ? { ...row, ...change } : row)));
   const setText = (list: "steps" | "tips", key: string, text: string) =>
-    set(list, form[list].map((row) => (row.key === key ? { ...row, text } : row)));
+    set(list, (form[list] as TextRow[]).map((row) => (row.key === key ? { ...row, text } : row)) as never);
+  const setStepSection = (key: string, section: string) =>
+    set("steps", form.steps.map((row) => (row.key === key ? { ...row, section } : row)));
+  const ingredientLabels = rowLabels(form.ingredients, "ingredient");
+  const stepLabels = rowLabels(form.steps, "step");
+  const suggestions = sectionNames(form);
 
   function addIngredient() {
-    const row = ingredientRow();
+    const row = ingredientRow({ section: form.ingredients.at(-1)?.section ?? "" });
     set("ingredients", [...form.ingredients, row]);
     setFocusId(`ingredient-${row.key}-name`);
   }
-  function addText(list: "steps" | "tips") {
+  function addStep() {
+    const row: StepRow = { key: newKey(), text: "", section: form.steps.at(-1)?.section ?? "" };
+    set("steps", [...form.steps, row]);
+    setFocusId(`steps-${row.key}`);
+  }
+  function addTip() {
     const row: TextRow = { key: newKey(), text: "" };
-    set(list, [...form[list], row]);
-    setFocusId(`${list}-${row.key}`);
+    set("tips", [...form.tips, row]);
+    setFocusId(`tips-${row.key}`);
   }
   function remove(list: "ingredients" | "steps" | "tips", key: string, addButtonId: string) {
     set(list, (form[list] as { key: string }[]).filter((row) => row.key !== key) as never);
@@ -196,6 +211,12 @@ export default function RecipeEditForm({ recipeId, initial }: { recipeId: string
         </div>
       </section>
 
+      <datalist id="edit-section-names">
+        {suggestions.map((name) => (
+          <option key={name} value={name} />
+        ))}
+      </datalist>
+
       <section aria-labelledby="edit-ingredients" className={SECTION}>
         <h2 id="edit-ingredients" className="font-display text-xl font-bold">
           Ingredients
@@ -204,11 +225,11 @@ export default function RecipeEditForm({ recipeId, initial }: { recipeId: string
           {form.ingredients.map((row, index) => (
             <li key={row.key} className="rounded-[14px] bg-sage-soft p-3">
               <fieldset>
-                <legend className="mb-2 text-sm font-bold">Ingredient {index + 1}</legend>
+                <legend className="mb-2 text-sm font-bold">{capitalize(ingredientLabels[index])}</legend>
                 <div className="grid grid-cols-[1fr_auto] gap-2">
                   <div className="col-span-2 sm:col-span-1">
                     <label htmlFor={`ingredient-${row.key}-name`} className="sr-only">
-                      Ingredient {index + 1} name
+                      {capitalize(ingredientLabels[index])} name
                     </label>
                     <input
                       id={`ingredient-${row.key}-name`}
@@ -221,7 +242,7 @@ export default function RecipeEditForm({ recipeId, initial }: { recipeId: string
                   </div>
                   <div className="col-span-2 flex gap-2 sm:col-span-1">
                     <label htmlFor={`ingredient-${row.key}-quantity`} className="sr-only">
-                      Ingredient {index + 1} amount
+                      {capitalize(ingredientLabels[index])} amount
                     </label>
                     <input
                       id={`ingredient-${row.key}-quantity`}
@@ -232,7 +253,7 @@ export default function RecipeEditForm({ recipeId, initial }: { recipeId: string
                       className={`${INPUT} sm:w-28`}
                     />
                     <label htmlFor={`ingredient-${row.key}-unit`} className="sr-only">
-                      Ingredient {index + 1} unit
+                      {capitalize(ingredientLabels[index])} unit
                     </label>
                     <input
                       id={`ingredient-${row.key}-unit`}
@@ -245,11 +266,24 @@ export default function RecipeEditForm({ recipeId, initial }: { recipeId: string
                     <button
                       type="button"
                       onClick={() => remove("ingredients", row.key, "add-ingredient")}
-                      aria-label={`Remove ingredient ${index + 1}${row.name.trim() ? `, ${row.name.trim()}` : ""}`}
+                      aria-label={`Remove ${ingredientLabels[index]}${row.name.trim() ? `, ${row.name.trim()}` : ""}`}
                       className={ICON_BUTTON}
                     >
                       <TrashIcon width={18} height={18} />
                     </button>
+                  </div>
+                  <div className="col-span-2">
+                    <label htmlFor={`ingredient-${row.key}-section`} className="mb-1 block text-xs font-bold text-ink-soft">
+                      Section <span className="font-normal">(optional, e.g. Filling)</span>
+                    </label>
+                    <input
+                      id={`ingredient-${row.key}-section`}
+                      value={row.section}
+                      onChange={(event) => setIngredient(row.key, { section: event.target.value })}
+                      list="edit-section-names"
+                      maxLength={100}
+                      className={INPUT}
+                    />
                   </div>
                 </div>
               </fieldset>
@@ -270,7 +304,7 @@ export default function RecipeEditForm({ recipeId, initial }: { recipeId: string
           {form.steps.map((row, index) => (
             <li key={row.key} className="rounded-[14px] bg-sage-soft p-3">
               <label htmlFor={`steps-${row.key}`} className={LABEL}>
-                Step {index + 1}
+                {capitalize(stepLabels[index])}
               </label>
               <textarea
                 id={`steps-${row.key}`}
@@ -280,13 +314,24 @@ export default function RecipeEditForm({ recipeId, initial }: { recipeId: string
                 rows={3}
                 className={INPUT}
               />
+              <label htmlFor={`steps-${row.key}-section`} className="mb-1 mt-2 block text-xs font-bold text-ink-soft">
+                Section <span className="font-normal">(optional)</span>
+              </label>
+              <input
+                id={`steps-${row.key}-section`}
+                value={row.section}
+                onChange={(event) => setStepSection(row.key, event.target.value)}
+                list="edit-section-names"
+                maxLength={100}
+                className={INPUT}
+              />
               <div className="mt-2 flex gap-2">
                 <button
                   id={`steps-${row.key}-up`}
                   type="button"
                   onClick={() => moveStep(index, -1)}
                   disabled={index === 0}
-                  aria-label={`Move step ${index + 1} up`}
+                  aria-label={`Move ${stepLabels[index]} up`}
                   className={ICON_BUTTON}
                 >
                   <ChevronUpIcon width={18} height={18} />
@@ -296,7 +341,7 @@ export default function RecipeEditForm({ recipeId, initial }: { recipeId: string
                   type="button"
                   onClick={() => moveStep(index, 1)}
                   disabled={index === form.steps.length - 1}
-                  aria-label={`Move step ${index + 1} down`}
+                  aria-label={`Move ${stepLabels[index]} down`}
                   className={ICON_BUTTON}
                 >
                   <ChevronDownIcon width={18} height={18} />
@@ -304,7 +349,7 @@ export default function RecipeEditForm({ recipeId, initial }: { recipeId: string
                 <button
                   type="button"
                   onClick={() => remove("steps", row.key, "add-step")}
-                  aria-label={`Remove step ${index + 1}`}
+                  aria-label={`Remove ${stepLabels[index]}`}
                   className={ICON_BUTTON}
                 >
                   <TrashIcon width={18} height={18} />
@@ -313,7 +358,7 @@ export default function RecipeEditForm({ recipeId, initial }: { recipeId: string
             </li>
           ))}
         </ol>
-        <button id="add-step" type="button" onClick={() => addText("steps")} className={ADD_BUTTON}>
+        <button id="add-step" type="button" onClick={addStep} className={ADD_BUTTON}>
           <PlusIcon width={18} height={18} aria-hidden="true" />
           Add step
         </button>
@@ -351,7 +396,7 @@ export default function RecipeEditForm({ recipeId, initial }: { recipeId: string
             </li>
           ))}
         </ol>
-        <button id="add-tip" type="button" onClick={() => addText("tips")} className={ADD_BUTTON}>
+        <button id="add-tip" type="button" onClick={addTip} className={ADD_BUTTON}>
           <PlusIcon width={18} height={18} aria-hidden="true" />
           Add tip
         </button>

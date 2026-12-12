@@ -8,6 +8,8 @@ export type IngredientRow = {
   name: string;
   quantity: string;
   unit: string;
+  // The section ("Filling") in a multi-part recipe; "" for none.
+  section: string;
   // The extraction's own fields, sent back unless the amount or unit changes.
   estimated: boolean;
   said: string | null;
@@ -16,6 +18,7 @@ export type IngredientRow = {
   originalUnit: string;
 };
 export type TextRow = { key: string; text: string };
+export type StepRow = TextRow & { section: string };
 
 export type EditForm = {
   title: string;
@@ -24,7 +27,7 @@ export type EditForm = {
   cookMinutes: string;
   servings: string;
   ingredients: IngredientRow[];
-  steps: TextRow[];
+  steps: StepRow[];
   tips: TextRow[];
 };
 
@@ -47,6 +50,7 @@ export function ingredientRow(fields: Partial<Omit<IngredientRow, "key" | "origi
     name: fields.name ?? "",
     quantity,
     unit,
+    section: fields.section ?? "",
     estimated: fields.estimated ?? false,
     said: fields.said ?? null,
     notes: fields.notes ?? null,
@@ -86,6 +90,7 @@ export function toEditForm(stored: unknown, fallbackTitle = ""): EditForm {
         name: text(item.name) || text(item.item),
         quantity: text(item.quantity),
         unit: text(item.unit),
+        section: text(item.section).trim(),
         estimated: item.estimated === true,
         said: typeof item.said === "string" ? item.said : null,
         notes: typeof item.notes === "string" ? item.notes : null,
@@ -95,9 +100,15 @@ export function toEditForm(stored: unknown, fallbackTitle = ""): EditForm {
 
   const instructions = list(recipe.instructions).length ? list(recipe.instructions) : list(recipe.steps);
   const steps = instructions
-    .map((step) => (typeof step === "string" ? step : isRecord(step) ? text(step.instruction) : ""))
-    .filter((step) => step.trim())
-    .map((step) => ({ key: newKey(), text: step }));
+    .map((step) =>
+      typeof step === "string"
+        ? { text: step, section: "" }
+        : isRecord(step)
+          ? { text: text(step.instruction), section: text(step.section).trim() }
+          : { text: "", section: "" },
+    )
+    .filter((step) => step.text.trim())
+    .map((step) => ({ key: newKey(), ...step }));
   const tips = list(recipe.tips)
     .filter((tip): tip is string => typeof tip === "string" && tip.trim().length > 0)
     .map((tip) => ({ key: newKey(), text: tip }));
@@ -145,15 +156,41 @@ export function toEditBody(form: EditForm) {
         name: row.name.trim(),
         quantity,
         unit: orNull(row.unit),
+        section: orNull(row.section),
         estimated: changed ? false : row.estimated && quantity !== null,
         said: changed ? null : row.said,
         notes: changed ? null : row.notes,
       };
     }),
-    steps: form.steps.map((step) => step.text.trim()),
+    // A step with a section is sent as { text, section }; otherwise as text.
+    steps: form.steps.map((step) =>
+      step.section.trim() ? { text: step.text.trim(), section: step.section.trim() } : step.text.trim(),
+    ),
     tips: form.tips.map((tip) => tip.text.trim()),
   };
 }
+
+// The distinct section names in the form, in first-use order (suggestions for
+// the section inputs).
+export function sectionNames(form: Pick<EditForm, "ingredients" | "steps">): string[] {
+  const names = [...form.ingredients, ...form.steps].map((row) => row.section.trim()).filter(Boolean);
+  return [...new Set(names)];
+}
+
+// How each row is named mid-sentence, numbered from 1 within its section as
+// the recipe page and the server's messages number it: "step 3", or
+// "Filling, step 2". Use capitalize() where a label starts the text.
+export function rowLabels(rows: readonly { section: string }[], noun: "ingredient" | "step"): string[] {
+  const counts = new Map<string, number>();
+  return rows.map((row) => {
+    const section = row.section.trim();
+    const number = (counts.get(section) ?? 0) + 1;
+    counts.set(section, number);
+    return section ? `${section}, ${noun} ${number}` : `${noun} ${number}`;
+  });
+}
+
+export const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 // Moves item `index` one place up (-1) or down (+1); unchanged at the ends.
 export function move<T>(items: T[], index: number, by: -1 | 1): T[] {

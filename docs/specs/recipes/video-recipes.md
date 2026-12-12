@@ -104,7 +104,11 @@ they want in their own cookbooks and shopping lists.
   recipes.
 - Recipe JSON preserves servings, times, ingredient quantities and estimates,
   spoken wording, notes, instructions, tips, transcript, OCR, and source
-  metadata. Extraction validation, the `summarize`-then-`generate` fallback,
+  metadata. A multi-part recipe (dough, filling, icing) keeps flat
+  `ingredients` and `instructions` lists in which each row may carry a
+  `section` name (1–100 characters); rows without one belong to no section.
+  Recipes stored before sections existed have no `section` fields and are
+  read unchanged; no migration is needed. Extraction validation, the `summarize`-then-`generate` fallback,
   and the compact retry for answers cut off by the output limit are described
   in `docs/specs/media/video-inspection.md`.
 - The cover aims to show the finished dish, which cooking videos usually
@@ -166,9 +170,12 @@ they want in their own cookbooks and shopping lists.
   unknown recipe, the same as the API.
   The page, headed "Edit recipe" in Fraunces, has fields for title,
   description, prep and cook minutes, servings; ingredient rows (name,
-  amount, unit) with **Add ingredient** and a remove button per row; steps
-  (text area each) with **Add step**, remove, and **Move up** / **Move
-  down** buttons; and tips with **Add tip** and remove. Every control is a
+  amount, unit, section) with **Add ingredient** and a remove button per
+  row; steps (text area and section each) with **Add step**, remove, and
+  **Move up** / **Move down** buttons; and tips with **Add tip** and remove.
+  The section field is an optional short text input on every ingredient row
+  and step, offering the recipe's existing section names as suggestions;
+  blank means no section. A new row takes the section of the row above it. Every control is a
   real button or input, at least 44px, reachable and usable by keyboard,
   with a visible label. **Save** sends `PUT /api/admin/recipes/:id`;
   **Cancel** returns to the recipe without saving. A rejected save shows the
@@ -184,18 +191,25 @@ they want in their own cookbooks and shopping lists.
   1–500 characters (trimmed), description up to 10 000 or null, minutes a
   whole number ≥ 0 or null, servings a whole number ≥ 1 or null,
   1–500 ingredients `{ name (1–500), quantity (text up to 200, or null),
-  unit (up to 100, or null), estimated?, said?, notes? }` with an estimated
-  row needing a quantity, 1–500 steps (1–10 000 characters each), up to 200
+  unit (up to 100, or null), section? (up to 100, blank or null for none),
+  estimated?, said?, notes? }` with an estimated row needing a quantity,
+  1–500 steps, each either text (1–10 000 characters) or `{ text, section? }`
+  with the same limits, up to 200
   tips (1–5 000 each), unknown fields refused. A body that fails is 400
   `INVALID_REQUEST` with a message naming the first problem (for example
-  "Step 3 is empty."). With fewer than `RECIPE_MINIMUMS` (one ingredient,
+  "Step 3 is empty."). In a recipe with sections the message names the
+  section and the number within it, as shown on the page: "Filling, step 2
+  is empty." or "Icing, ingredient 1 needs a name." A section name over 100
+  characters names the row by its position in the whole list ("Step 4's
+  section name is too long (100 characters at most)."). With fewer than `RECIPE_MINIMUMS` (one ingredient,
   one step) it is 422 `NOT_A_RECIPE`, as for saving. A valid edit replaces
   those fields in the stored recipe: `title` (column and JSON),
   `description`, `servings`, `prep_minutes`/`prep_time` and
   `cook_minutes`/`cook_time` ("25 min" or null), `ingredients` (a quantity
   that is a plain number such as "2" or "0.5" is stored as a number, other
-  text such as "1 1/2" or "a pinch" as written), `instructions` (renumbered
-  from 1) and `steps`, and `tips`. Everything else — equipment,
+  text such as "1 1/2" or "a pinch" as written), `instructions` (numbered
+  from 1 within each section, each with its `section` when it has one) and `steps` (text only),
+  and `tips`. A row with a blank section is stored without one. Everything else — equipment,
   temperature, dietary tags, transcript, attribution, visibility, cover —
   is kept. In the same transaction, every bookmark of the recipe gets the
   new title (bookmark rows keep a copy of the title for Cookbook lists).
@@ -276,6 +290,10 @@ they want in their own cookbooks and shopping lists.
 | Admin changes "2 tbsp salt" to "1 tsp salt" and saves | 204; page shows "1 tsp"; scaler and nutrition use it. |
 | Admin moves step 3 up | Saved as step 2; numbering is 1, 2, 3…. |
 | Edit with title "   " or a blank step | 400 `INVALID_REQUEST` naming it; nothing saved. |
+| Extraction returns Dough, Filling and Icing sections | Stored with every row tagged; the recipe page shows all three. |
+| Recipe stored before sections existed | Read and shown exactly as before. |
+| Admin moves an ingredient from Dough to Filling | Its `section` is saved as "Filling"; the page shows it under Filling. |
+| Admin clears the section of every row | Stored without sections; the page shows one list with no section headings. |
 | Edit removing every ingredient | 422 `NOT_A_RECIPE`; nothing saved. |
 | Edit the title of a recipe 3 users saved | Their Cookbook rows show the new title. |
 | A non-admin sends a valid edit | 404; nothing saved. |
