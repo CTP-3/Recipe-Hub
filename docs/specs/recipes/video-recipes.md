@@ -104,8 +104,9 @@ they want in their own cookbooks and shopping lists.
   recipes.
 - Recipe JSON preserves servings, times, ingredient quantities and estimates,
   spoken wording, notes, instructions, tips, transcript, OCR, and source
-  metadata. Existing extraction validation and `summarize`-then-`generate`
-  fallback remain in force.
+  metadata. Extraction validation, the `summarize`-then-`generate` fallback,
+  and the compact retry for answers cut off by the output limit are described
+  in `docs/specs/media/video-inspection.md`.
 - The cover aims to show the finished dish, which cooking videos usually
   show at the very start and the very end. Using the installed FFmpeg
   runtime, one frame is taken 92% of the way through and one 10% in (at most
@@ -259,6 +260,7 @@ they want in their own cookbooks and shopping lists.
 | The worker dies mid-job | The redelivered message resumes the job. |
 | Two requests race for a new source | The unique source identity admits one job; both requests observe that job. |
 | Extraction fails or returns invalid recipe data | Mark the job failed; do not make a cache hit or publish it. |
+| Video too long for the recipe to fit the output limit | Mark the job failed with "This video is too long to turn into a recipe."; not retried. |
 | Extraction returns 3 ingredients and 4 steps | Stored `PUBLIC`; on Explore at once. |
 | Upload a local video | Hash its bytes; the recipe text is published; the video is deleted. |
 | Bookmark a generated recipe twice | Keep one bookmark for the current user. |

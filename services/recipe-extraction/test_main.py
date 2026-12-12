@@ -284,7 +284,21 @@ class RecipeExtractionTests(unittest.TestCase):
             ["summarize", "generate"],
         )
 
-    def test_truncated_summarize_response_falls_back_to_generate(self):
+    def test_response_under_the_limit_uses_the_raised_output_budget(self):
+        client = Mock()
+        client.chat.completions.create.return_value = completion(
+            json.dumps(valid_recipe())
+        )
+
+        model, recipe, _ = main.generate_structured_recipe(client, "evidence")
+
+        self.assertEqual((model, recipe), ("summarize", valid_recipe()))
+        self.assertEqual(client.chat.completions.create.call_count, 1)
+        call = client.chat.completions.create.call_args.kwargs
+        self.assertEqual(call["max_tokens"], 8_192)
+        self.assertNotIn(main.COMPACT_PROMPT, call["messages"][0]["content"])
+
+    def test_truncated_response_is_retried_compact_on_the_same_model(self):
         client = Mock()
         client.chat.completions.create.side_effect = [
             completion('{"title":"Cajun', finish_reason="length"),
@@ -293,8 +307,78 @@ class RecipeExtractionTests(unittest.TestCase):
 
         model, recipe, _ = main.generate_structured_recipe(client, "evidence")
 
-        self.assertEqual(model, "generate")
-        self.assertEqual(recipe, valid_recipe())
+        self.assertEqual((model, recipe), ("summarize", valid_recipe()))
+        first, retry = [
+            call.kwargs for call in client.chat.completions.create.call_args_list
+        ]
+        self.assertEqual(retry["model"], "summarize")
+        self.assertNotIn(main.COMPACT_PROMPT, first["messages"][0]["content"])
+        self.assertIn(main.COMPACT_PROMPT, retry["messages"][0]["content"])
+        self.assertIn("said and notes to null", retry["messages"][0]["content"])
+
+    def test_truncated_compact_response_says_the_video_is_too_long(self):
+        client = Mock()
+        client.chat.completions.create.side_effect = [
+            completion('{"title":"Cajun', finish_reason="length"),
+            completion('{"title":"Cajun', finish_reason="length"),
+        ]
+
+        with self.assertRaises(HTTPException) as raised:
+            main.generate_structured_recipe(client, "evidence")
+
+        self.assertEqual(raised.exception.status_code, 422)
+        self.assertEqual(
+            raised.exception.detail,
+            "This video is too long to turn into a recipe.",
+        )
+        self.assertEqual(client.chat.completions.create.call_count, 2)
+
+    def test_truncation_after_falling_back_to_generate_still_says_too_long(self):
+        client = Mock()
+        client.chat.completions.create.side_effect = [
+            completion('{"title":"unterminated'),
+            completion('{"title":"Cajun', finish_reason="length"),
+            completion('{"title":"Cajun', finish_reason="length"),
+        ]
+
+        with self.assertRaises(HTTPException) as raised:
+            main.generate_structured_recipe(client, "evidence")
+
+        self.assertEqual(raised.exception.status_code, 422)
+        self.assertEqual(
+            raised.exception.detail,
+            "This video is too long to turn into a recipe.",
+        )
+
+    def test_no_request_is_ever_repeated_unchanged(self):
+        scenarios = [
+            [("length", '{"t'), ("length", '{"t')],
+            [("length", '{"t'), ("stop", "{}"), ("length", '{"t')],
+            [("stop", "{}"), ("length", '{"t'), ("length", '{"t')],
+            [("stop", "{}"), ("stop", "{}")],
+        ]
+        for responses in scenarios:
+            with self.subTest(responses=responses):
+                client = Mock()
+                client.chat.completions.create.side_effect = [
+                    completion(content, finish_reason=reason)
+                    for reason, content in responses
+                ]
+
+                with self.assertRaises(HTTPException):
+                    main.generate_structured_recipe(client, "evidence")
+
+                requests = [
+                    (call.kwargs["model"], call.kwargs["messages"][0]["content"])
+                    for call in client.chat.completions.create.call_args_list
+                ]
+                self.assertEqual(len(requests), len(responses))
+                self.assertEqual(len(set(requests)), len(requests))
+
+    def test_prompt_keeps_said_notes_and_tips_brief(self):
+        self.assertIn("copy only the few words that state the amount", main.PROMPT)
+        self.assertIn("notes is one short phrase", main.PROMPT)
+        self.assertIn("at most three tips", main.PROMPT)
 
     def test_content_filtered_summarize_response_falls_back_to_generate(self):
         client = Mock()

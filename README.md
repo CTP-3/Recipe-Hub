@@ -137,6 +137,7 @@ recipes.
 | "Recipe extraction was interrupted." | The worker stopped mid-job. Submit the link again. |
 | "Panoscribe API request failed." | Run `docker compose ps`; if Panoscribe is not healthy, run `docker compose up -d panoscribe-api`. |
 | A video is too large | Links are limited to 250 MB and uploads to 25 MB. |
+| "This video is too long to turn into a recipe." | The recipe did not fit Classroom AI's output limit even in short form. Raise `RECIPE_MAX_OUTPUT_TOKENS` for the recipe service (default 8192) if the endpoint allows it. |
 | Processing takes minutes | Expected: Panoscribe runs on the CPU. A 3-minute video took about 3.5 minutes on a MacBook Air. |
 
 ## Current project status
@@ -295,7 +296,7 @@ in `azurite-data`; back it up with
 |---|---|---|
 | RapidAPI video provider (`SMVD_RAPIDAPI_KEY`) | 1 | Create, before queueing (uploads skip it) |
 | Video download from the provider's host | 1, up to 3 | Worker; retried only on download/Panoscribe/network errors |
-| Classroom AI | 1, at most 2 | `summarize`, then `generate` only if the first answer is invalid; AI failures are never retried |
+| Classroom AI | 1, at most 3 | `summarize`; a shorter retry if the answer is cut off; `generate` only if an answer is invalid; failed requests are never retried |
 | USDA FoodData Central (free key) | 0 at Create | Later, when a signed-in user opens the recipe: up to 3 per ingredient not already cached, then served from the database |
 
 Panoscribe runs on the VM (CPU only, no per-call cost). A video already
@@ -311,7 +312,7 @@ made, or already in progress, costs no paid calls. Limits on Create:
 | Worker | one job at a time | global | — |
 
 So one account costs at most about 40 RapidAPI calls (20 recipes plus 20
-inspections) and 40 Classroom AI calls a day. No route runs an extraction
+inspections) and 60 Classroom AI calls a day. No route runs an extraction
 outside the queue. There is no global daily cap.
 
 **Compose project name:** `deploy/compose.yml` sets `name: recipe-hub-prod`,
