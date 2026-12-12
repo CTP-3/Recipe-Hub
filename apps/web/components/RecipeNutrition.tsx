@@ -4,12 +4,16 @@
 // - useRecipeNutrition: loads a USDA match per ingredient from
 //   POST /api/nutrition/recipe, once, for signed-in users, and only when
 //   enough ingredients have amounts to reach the estimate threshold.
-// - NutritionCard: "Nutrition · estimate per serving" (or "estimate · whole
-//   recipe" when servings are unknown) with kcal, protein, carbs and fat, and
-//   "Based on 6 of 10 ingredients" (salt, spices, herbs and water left out).
-//   It renders nothing unless an estimate exists (hasEnoughForEstimate): no
-//   empty card, no placeholder, no error box.
-import { useEffect, useState } from "react";
+// - NutritionCard: collapsed by default to a "View macro estimations" button
+//   (aria-expanded; "Hide macro estimations" when open). Open, it shows
+//   "estimate per serving" (or "estimate · whole recipe" when servings are
+//   unknown) with kcal, protein, carbs and fat, "Based on 6 of 10
+//   ingredients" (salt, spices, herbs and water left out), and a note that
+//   the numbers come from USDA data and can be off. It renders nothing unless
+//   an estimate exists (hasEnoughForEstimate): no empty card, no placeholder,
+//   no error box.
+import { useEffect, useId, useState } from "react";
+import { ChevronDownIcon, ChevronUpIcon } from "./icons";
 import {
   divideMacros,
   hasEnoughForEstimate,
@@ -105,7 +109,23 @@ export function nutritionEstimate(
 }
 
 // The green Nutrition card with four columns; nothing without an estimate.
+// Collapsed on first render; the button opens and closes the panel.
 export function NutritionCard({ estimate }: { estimate: NutritionEstimate | null }) {
+  const [open, setOpen] = useState(false);
+  return <NutritionCardView estimate={estimate} open={open} onToggle={() => setOpen((value) => !value)} />;
+}
+
+// The section itself, open or closed (NutritionCard holds the state).
+export function NutritionCardView({
+  estimate,
+  open,
+  onToggle,
+}: {
+  estimate: NutritionEstimate | null;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const panelId = useId();
   if (!estimate) return null;
   const { macros, label, counted, total } = estimate;
   const columns = [
@@ -115,25 +135,44 @@ export function NutritionCard({ estimate }: { estimate: NutritionEstimate | null
     [formatGrams(macros.fat), "fat"],
   ] as const;
   return (
-    <section aria-labelledby="nutrition-heading" className="rounded-[18px] bg-sage-soft px-4 py-3.5">
-      <div className="flex items-baseline justify-between gap-3">
-        <h2 id="nutrition-heading" className="font-display text-lg font-bold">
-          Nutrition
-        </h2>
-        <p className="text-sm text-ink-soft">{label}</p>
+    <section aria-label="Macro estimations" className="rounded-[18px] bg-sage-soft">
+      <h2 className="m-0">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={open}
+          aria-controls={panelId}
+          className="flex min-h-12 w-full items-center justify-between gap-3 rounded-[18px] px-4 py-2 text-left font-display text-lg font-bold"
+        >
+          {open ? "Hide macro estimations" : "View macro estimations"}
+          {open ? (
+            <ChevronUpIcon width={20} height={20} aria-hidden="true" />
+          ) : (
+            <ChevronDownIcon width={20} height={20} aria-hidden="true" />
+          )}
+        </button>
+      </h2>
+      <div id={panelId} hidden={!open} className="px-4 pb-3.5">
+        {open && (
+          <>
+            <p className="text-sm text-ink-soft">{label}</p>
+            <dl className="mt-2 grid grid-cols-4 gap-2 text-center">
+              {columns.map(([value, name]) => (
+                <div key={name} className="flex flex-col-reverse">
+                  <dt className="text-sm text-ink-soft">{name}</dt>
+                  <dd className="font-display text-xl font-bold leading-tight">{value}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="mt-2 text-sm text-ink-soft">
+              Based on {counted} of {total} ingredient{total === 1 ? "" : "s"}
+            </p>
+            <p className="mt-1 text-sm text-ink-soft">
+              Estimates come from USDA FoodData Central and can be off. Salt, spices, herbs and water are not counted.
+            </p>
+          </>
+        )}
       </div>
-      <dl className="mt-2 grid grid-cols-4 gap-2 text-center">
-        {columns.map(([value, name]) => (
-          <div key={name} className="flex flex-col-reverse">
-            <dt className="text-sm text-ink-soft">{name}</dt>
-            <dd className="font-display text-xl font-bold leading-tight">{value}</dd>
-          </div>
-        ))}
-      </dl>
-      <p className="mt-2 text-sm text-ink-soft">
-        Based on {counted} of {total} ingredient{total === 1 ? "" : "s"}
-      </p>
-      <p className="sr-only">Estimate from USDA FoodData Central; salt, spices, herbs and water are not counted.</p>
     </section>
   );
 }

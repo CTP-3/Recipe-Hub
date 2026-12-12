@@ -71,7 +71,7 @@ export async function getCookbookForUser(userId: string, cookbookId: string) {
           id: true,
           title: true,
           recipe: true,
-          generatedRecipe: { select: { id: true, recipe: true, coverImageKey: true } },
+          generatedRecipe: { select: { id: true, recipe: true, coverImageKey: true, updatedAt: true } },
         },
       },
     },

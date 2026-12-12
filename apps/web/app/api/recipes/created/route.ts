@@ -4,6 +4,7 @@
 import { currentUserId } from "@project/auth";
 import { listCreatedRecipesForUser } from "@project/domain";
 import { totalMinutes } from "../../../../lib/recipe-minutes";
+import { recipeCoverUrl } from "../../../../lib/recipe-cover-url";
 
 // Builds the standard { error: { code, message } } JSON response.
 function errorResponse(code: string, message: string, status: number) {
@@ -40,7 +41,7 @@ export async function GET() {
         sourceCreatorProfileUrl: recipe.videoSource.sourceCreatorProfileUrl,
         createdAt: recipe.createdAt,
         visibility: recipe.visibility.toLowerCase(),
-        image: recipe.coverImageKey ? `/api/recipes/media/${recipe.id}` : null,
+        image: recipeCoverUrl(recipe),
         sourceType: recipe.videoSource.sourceType,
       })),
     });

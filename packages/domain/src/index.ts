@@ -48,6 +48,7 @@ export {
   listTikTokSourcesMissingAttribution,
   listCreatedRecipesForUser,
   listPublishedRecipes,
+  MAX_RECIPE_SEARCH_LENGTH,
   markVideoSourceProcessing,
   normalizeVideoUrl,
   unpublishGeneratedRecipe,
@@ -112,3 +113,14 @@ export {
   type AccountSettingsPatch,
 } from "./account";
 export { adminEmails, isAdmin } from "./admin";
+export {
+  applyRecipeEdit,
+  generatedRecipeExists,
+  getRecipeCoverKey,
+  getRecipeForAdminEdit,
+  parseRecipeEdit,
+  recipeEditSchema,
+  setRecipeCoverKey,
+  updateGeneratedRecipeContent,
+  type RecipeEdit,
+} from "./recipe-edit";

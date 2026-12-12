@@ -2,7 +2,8 @@
 
 // Shop (/shop): one shopping list per recipe. Chips across the top switch
 // between the user's lists (named after the recipe, newest first; ?list=<id>
-// picks one). Then a card "List for <recipe>" with its servings, an "Add an
+// picks one). Then a card "List for <recipe>" with its servings and "Remove
+// list" (asks inline, then deletes and selects the next list), an "Add an
 // item" field, "To buy · N" and "In the basket · N" (checked rows: filled
 // emerald check, struck through), and "Clear checked". A row has a round
 // checkbox, the name and, when it has one, the amount (tap to edit) — never a
@@ -17,7 +18,7 @@ import { BasketIllustration } from "./illustrations";
 import { CheckIcon, PlusIcon, TrashIcon } from "./icons";
 import NewListSheet from "./shop/NewListSheet";
 import { isListSummary, servingsLabel, type ListSummary } from "../lib/shopping-lists";
-import { formatShoppingAmount, parseQuantityInput, toShoppingInput } from "../lib/shopping";
+import { formatShoppingAmount, parseQuantityInput, selectionAfterRemoval, toShoppingInput } from "../lib/shopping";
 
 type Item = {
   id: string;
@@ -74,6 +75,10 @@ export default function ShoppingList() {
   const [draft, setDraft] = useState("");
   const [adding, setAdding] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const removeButtonRef = useRef<HTMLButtonElement>(null);
+  const confirmButtonRef = useRef<HTMLButtonElement>(null);
 
   const loadLists = useCallback(async () => {
     setLoading(true);
@@ -180,6 +185,50 @@ export default function ShoppingList() {
       setStatus(`Cleared ${count} checked item${count === 1 ? "" : "s"}.`);
     }
   };
+
+  // Deletes the selected list after the inline confirmation, then selects the
+  // next list (or shows the empty state). A 404 means it is already gone.
+  async function removeList() {
+    const list = lists.find((entry) => entry.id === selected);
+    if (!list || removing) return;
+    setRemoving(true);
+    setActionError("");
+    try {
+      const response = await fetch(`/api/shopping/lists/${encodeURIComponent(list.id)}`, { method: "DELETE" });
+      if (!response.ok && response.status !== 404) throw new Error(String(response.status));
+      const next = selectionAfterRemoval(
+        lists.map((entry) => entry.id),
+        list.id,
+      );
+      setLists((current) => current.filter((entry) => entry.id !== list.id));
+      setConfirmingRemove(false);
+      setStatus(`List for ${list.title} removed.`);
+      if (next) select(next);
+      else {
+        setSelected(null);
+        router.replace("/shop", { scroll: false });
+      }
+    } catch {
+      setConfirmingRemove(false);
+      setActionError(`Couldn't remove the list for ${list.title}. Try again.`);
+    } finally {
+      setRemoving(false);
+    }
+  }
+
+  useEffect(() => {
+    if (confirmingRemove) confirmButtonRef.current?.focus();
+  }, [confirmingRemove]);
+
+  // Any other list selected closes a pending confirmation.
+  useEffect(() => {
+    setConfirmingRemove(false);
+  }, [selected]);
+
+  function cancelRemove() {
+    setConfirmingRemove(false);
+    requestAnimationFrame(() => removeButtonRef.current?.focus());
+  }
 
   // "2 lemons" -> { quantity: 2, unit: null, name: "lemons" } on this list.
   async function addItem(event: React.FormEvent) {
@@ -292,6 +341,50 @@ export default function ShoppingList() {
                   View recipe
                 </Link>
               </p>
+              {confirmingRemove ? (
+                <div
+                  role="group"
+                  aria-labelledby="remove-list-question"
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") cancelRemove();
+                  }}
+                  className="mt-2 rounded-2xl bg-terracotta-soft p-3"
+                >
+                  <p id="remove-list-question" className="font-bold">
+                    Remove this whole list?
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button
+                      ref={confirmButtonRef}
+                      type="button"
+                      onClick={() => void removeList()}
+                      disabled={removing}
+                      className="inline-flex min-h-11 items-center gap-2 rounded-full bg-terracotta-dark px-5 text-sm font-bold text-white disabled:opacity-60"
+                    >
+                      <TrashIcon width={18} height={18} aria-hidden="true" />
+                      {removing ? "Removing…" : "Remove"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={cancelRemove}
+                      disabled={removing}
+                      className="min-h-11 rounded-full border-[1.5px] border-line bg-paper px-5 text-sm font-bold text-ink"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  ref={removeButtonRef}
+                  type="button"
+                  onClick={() => setConfirmingRemove(true)}
+                  className="mt-1 inline-flex min-h-11 items-center gap-2 rounded-full border-[1.5px] border-terracotta-dark px-4 text-sm font-bold text-terracotta-dark hover:bg-terracotta-soft"
+                >
+                  <TrashIcon width={18} height={18} aria-hidden="true" />
+                  Remove list
+                </button>
+              )}
             </section>
           )}
 

@@ -244,7 +244,9 @@ reasonable estimate is supported by the evidence; set estimated to true and
 explain the estimate in notes. If no responsible estimate can be made, use null
 for quantity and unit and set estimated to false. Use null for unknown serving
 counts and times. Keep said as the original spoken wording, or null if no
-relevant wording exists. Put only the amount in quantity and only the unit of
+relevant wording exists. List each ingredient once; if the evidence gives
+separate amounts of the same ingredient for different parts of the recipe, keep
+one row per stated amount and name the part in notes. Put only the amount in quantity and only the unit of
 measure in unit; never repeat the unit inside quantity. Write each step as a
 complete instruction with the actions, ingredients, times, and temperatures the
 evidence gives; never return a section heading as a step. Include every step in
@@ -443,20 +445,47 @@ def unit_without_repeat(quantity: Any, unit: Optional[str]) -> Optional[str]:
     return unit
 
 
+def _ingredient_text(value: Any) -> str:
+    """"  Garlic , " -> "garlic": lower case, single spaces, no trailing
+    punctuation. Whole-number floats read like ints (2.0 -> "2")."""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    text = re.sub(r"\s+", " ", str(value).lower()).strip()
+    return re.sub(r"[\s.,;:!?]+$", "", text)
+
+
+def ingredient_key(name: Any, quantity: Any, unit: Any) -> Tuple[str, str, str]:
+    """What makes two ingredient rows exact repeats: the same name, amount
+    and unit, compared loosely (see _ingredient_text)."""
+    return (
+        _ingredient_text(name or ""),
+        "" if quantity is None else _ingredient_text(quantity),
+        "" if not unit else _ingredient_text(unit),
+    )
+
+
 def map_recipe_to_legacy(recipe: Dict[str, Any]) -> Dict[str, Any]:
     """Converts the model's compact recipe into the field names the web app
     stores and renders (ingredients with name/quantity/unit, numbered
-    instructions, prep_time text, and so on).
+    instructions, prep_time text, and so on), dropping exact repeats of an
+    ingredient row.
     """
     prep_minutes = recipe["prep_minutes"]
     cook_minutes = recipe["cook_minutes"]
     ingredients = []
+    seen = set()
     for item in recipe["ingredients"]:
         # "2 tbsp" becomes quantity 2 + unit "tbsp" so amounts can be scaled
         # and converted; unreadable text ("to taste") is kept as written.
         quantity, unit = split_quantity_unit(
             item["quantity"], unit_without_repeat(item["quantity"], item["unit"])
         )
+        # An exact repeat (same name, amount and unit) is dropped; the same
+        # ingredient with a different amount is kept.
+        key = ingredient_key(item["item"], quantity, unit)
+        if key in seen:
+            continue
+        seen.add(key)
         ingredients.append(
             {
                 "name": item["item"],

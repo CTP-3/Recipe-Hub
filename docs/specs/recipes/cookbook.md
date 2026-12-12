@@ -17,8 +17,9 @@ into. A recipe page has to be quick to read in the kitchen.
   (`/recipes/:id` redirects here); `apps/web/app/my-recipes/saved/[id]/page.tsx`
   — saved recipe detail for bookmarks without a generated recipe.
 - `apps/web/components/RecipeDetail.tsx` — the shared recipe page layout.
-- `apps/web/components/RecipeNutrition.tsx` — the Nutrition card (see
-  [nutrition-lookup.md](nutrition-lookup.md)).
+- `apps/web/components/RecipeNutrition.tsx` — the collapsible macro
+  estimates (see [nutrition-lookup.md](nutrition-lookup.md)).
+- `apps/web/lib/dedupe-ingredients.ts` — collapses repeated ingredient rows.
 - `apps/web/components/SaveGeneratedRecipeButton.tsx`,
   `apps/web/components/cookbook/CookbookChooser.tsx` — Save to cookbook.
 - `apps/web/components/AddToShoppingList.tsx` — Add to list (see
@@ -51,12 +52,15 @@ into. A recipe page has to be quick to read in the kitchen.
   circle, "Transcribed from TikTok", the creator's handle linking to their
   profile, an outlined **Original** button opening the video in a new tab —
   the video is never re-hosted); "Ingredients" with the servings stepper;
-  one card of ingredient rows; the Nutrition card when an estimate exists;
+  one card of ingredient rows;
   **Steps**, always shown in full like the ingredients: the oven
-  temperature (when known) and one card of numbered step rows; tips; for an admin only,
-  **Unpublish from Explore** (see [video-recipes.md](video-recipes.md));
-  and a note naming who added the recipe plus the AI disclaimer. There is no
-  publish, regenerate or edit control for anyone else.
+  temperature (when known) and one card of numbered step rows; tips; the
+  collapsed **View macro estimations** section when an estimate exists (see
+  [nutrition-lookup.md](nutrition-lookup.md)); for an admin only,
+  **Unpublish from Explore**, **Change cover image** and **Edit recipe**
+  (see [video-recipes.md](video-recipes.md)); and a note naming who added
+  the recipe plus the AI disclaimer. There is no publish, regenerate, edit
+  or cover control for anyone else.
 - Ingredient rows are not interactive and have no icons: the name on the
   left in Fraunces, the amount on the right (e.g. "2 tbsp"), scaled with the
   stepper. An ingredient the recipe gives no amount for shows only its
@@ -64,6 +68,11 @@ into. A recipe page has to be quick to read in the kitchen.
   placeholder; the app never invents quantities. A model-estimated
   amount is prefixed "about". A unit already inside the amount ("350ml" with
   unit "ml") is not repeated.
+- Repeated ingredients show once: rows with the same name (ignoring case,
+  extra spaces and trailing punctuation), the same amount and the same unit
+  collapse to the first one, in the list, in the nutrition inputs and in
+  Add to list. The same name with a different amount stays as its own row.
+  The stored recipe is not changed.
 - The servings stepper (40px − / + buttons, 1–48, shown as "4 servings")
   scales the leading amount of every ingredient: whole numbers, decimals,
   fractions, mixed numbers, unicode fractions and ranges. Text amounts ("a
@@ -95,6 +104,10 @@ into. A recipe page has to be quick to read in the kitchen.
 | Recipe says 4 servings, tap + twice | "6 servings"; `1 1/2 cups` becomes `2 1/4 cups`. |
 | Recipe has no servings, tap + | "2× batch"; amounts double. |
 | Ingredient "Salt" with no amount | Row reads just "Salt". |
+| "Garlic, 2 cloves" and "garlic  , 2 cloves" | One row "Garlic · 2 cloves". |
+| "Butter 1 tbsp" and "Butter 2 tbsp" | Two rows. |
+| Signed in as an admin | Unpublish, Change cover image and Edit recipe show under the tips. |
+| Signed in, not an admin | None of the admin controls. |
 | Tap an ingredient row | Nothing happens (rows are not buttons). |
 | Tap Save to cookbook | Saved; the chooser opens; pick "Soups" → it is filed there. |
 | Remove a saved recipe | It leaves Recipes; the generated recipe still exists. |
@@ -102,7 +115,8 @@ into. A recipe page has to be quick to read in the kitchen.
 
 ## Verify
 - `pnpm test` (includes `tests/scale-quantity.test.ts`,
-  `tests/saved-recipe-route.test.ts`, `tests/cookbooks.test.ts`),
+  `tests/saved-recipe-route.test.ts`, `tests/cookbooks.test.ts`,
+  `tests/dedupe-ingredients.test.tsx`),
   `pnpm typecheck`, `pnpm build`.
 - Signed in: save a recipe, pick a cookbook in the chooser, see it under
   Recipes and in that cookbook, use the stepper, remove it.
@@ -116,10 +130,15 @@ into. A recipe page has to be quick to read in the kitchen.
 - The separate "Transcribed" list is gone: the recipes a user makes appear
   under Recipes once saved. Publishing is automatic (see
   [video-recipes.md](video-recipes.md)); there is no publish control.
-- Scaling is display-only; stored recipes are never changed.
+- Scaling and de-duplication are display-only; stored recipes are never
+  changed by them. Only an admin edit changes a stored recipe.
+- De-duplication drops only exact repeats (same name, amount and unit), so
+  an ingredient used twice in different amounts is never merged into a
+  guessed total.
 
 ## Out of scope
 - Cookbooks, the new-cookbook sheet and the book view:
   [cookbooks.md](cookbooks.md). Creating recipes:
   [share-link-create.md](share-link-create.md).
-- Editing saved recipe content does not exist.
+- Editing a user's saved copy does not exist; admins edit the shared
+  recipe ([video-recipes.md](video-recipes.md)).

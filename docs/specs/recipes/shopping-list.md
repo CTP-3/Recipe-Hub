@@ -40,7 +40,8 @@ and switching between lists is one tap.
   the stepper's servings (6 servings of a 3-serving recipe doubles every
   amount), then shows "List ready · View list" linking to
   `/shop?list=<id>`. Adding again replaces that list's items and servings
-  with the current ones. Signed out, it links to `/account`. A saved recipe
+  with the current ones. Ingredients repeated exactly (same name, amount and
+  unit; see [cookbook.md](cookbook.md)) become one row. Signed out, it links to `/account`. A saved recipe
   with no shared recipe behind it has no Add to list button.
 - **Amounts.** A leading amount is read from the quantity ("1 1/2", "½",
   "350ml"); a range uses its upper end. A unit comes from the unit field or
@@ -53,7 +54,18 @@ and switching between lists is one tap.
   - Chips across the top, one per list (the recipe's title, newest first),
     scrollable sideways; the selected chip is filled. `?list=<id>` selects
     a list; otherwise the newest is selected.
-  - A card "List for <recipe>" with "N servings" and a link to the recipe.
+  - A card "List for <recipe>" with "N servings", a link to the recipe and
+    a terracotta **Remove list** button (trash icon, at least 44px). It does
+    not delete at once: the card shows "Remove this whole list?" with
+    **Remove** and **Cancel** in place of the button, and focus moves to
+    Remove. Cancel (or Escape) restores the button. Remove calls
+    `DELETE /api/shopping/lists/:id`; on 204 the list leaves the chips, the
+    next list in chip order is selected (the previous one when the removed
+    list was last), the URL follows it, and the status line says
+    "List for <recipe> removed." With no lists left, the empty state shows.
+    If the request fails, the list stays, the confirmation closes and an
+    error says the list could not be removed; a 404 (already gone) removes
+    it from the screen like a success.
   - The **Add an item** field, which takes "2 lemons" or "paper towels",
     splits amount, unit and name, and adds it to the selected list.
   - **To buy · N** and **In the basket · N** (checked rows). A row has a
@@ -100,6 +112,10 @@ and switching between lists is one tap.
 | Type "2 lemons" in Add an item | Row "lemons · 2" on the selected list. |
 | Type "lots" as an amount | Inline error; nothing saved. |
 | PATCH someone else's item | 404. |
+| Remove list on "Soup" (lists: Soup, Stew, Pie), confirm Remove | "Soup" and its items are gone; "Stew" is selected. |
+| Remove list, then Cancel | Nothing changes; the Remove list button returns. |
+| Remove the only list | The empty state shows. |
+| DELETE someone else's list, or an unknown id | 404; nothing deleted. |
 | `/cookbook/shopping` | Redirects to `/shop`. |
 | Signed out, open `/shop` | Log-in prompt. |
 
@@ -108,11 +124,13 @@ and switching between lists is one tap.
   scoping, the migration on PGlite), `pnpm typecheck`, `pnpm build`.
 - Signed in with `pnpm dev`: Add to list from two recipes and switch chips;
   create a list from New list; add a typed item; check, edit, delete and
-  clear rows; reload and see the changes kept. Confirm no row shows "null"
+  clear rows; remove a whole list (Cancel first, then Remove) and see the
+  next list selected; reload and see the changes kept. Confirm no row shows "null"
   or "Not specified".
 - At 390 and 1440px wide: chips scroll sideways without page scroll; the
   last row and New list sit above the bottom nav. Keyboard only: Tab reaches
-  each chip, checkbox, amount and trash button with a visible focus ring.
+  each chip, checkbox, amount and trash button, and Remove list, Remove and
+  Cancel, with a visible focus ring.
 
 ## Constraints & decisions
 - One list per recipe replaces the merged list; items no longer merge
@@ -123,6 +141,9 @@ and switching between lists is one tap.
   always matches the chosen servings.
 - Hand-typed items on the old merged list had no recipe to belong to and
   are dropped by the migration.
+- Removing a list deletes it and its items for good: `shopping_lists` has no
+  `deletedAt`, and a list is cheap to rebuild with Add to list. The inline
+  confirmation stands in for undo.
 - No new dependencies; validation and queries follow ADR-0009.
 
 ## Out of scope

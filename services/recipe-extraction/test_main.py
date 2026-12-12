@@ -363,6 +363,35 @@ class RecipeExtractionTests(unittest.TestCase):
         self.assertEqual(main.unit_without_repeat("2", "lbs"), "lbs")
         self.assertEqual(main.unit_without_repeat(2, "lbs"), "lbs")
 
+    def test_exact_repeated_ingredients_are_dropped_keeping_the_first(self):
+        recipe = valid_recipe()
+
+        def row(item, quantity, unit, said=None):
+            return {"item": item, "quantity": quantity, "unit": unit,
+                    "estimated": False, "said": said, "notes": None}
+
+        recipe["ingredients"] = [
+            row("Garlic", "2", "cloves", said="two cloves"),
+            row("garlic  ,", 2, "Cloves"),
+            row("Butter", "1", "tbsp"),
+            row("Butter", "2", "tbsp"),
+            row("salt", None, None),
+            row("Salt.", None, None),
+            row("eggs", "2", None),
+        ]
+
+        mapped = main.map_recipe_to_legacy(recipe)
+
+        self.assertEqual(
+            [(i["name"], i["quantity"], i["unit"]) for i in mapped["ingredients"]],
+            [("Garlic", 2, "cloves"), ("Butter", 1, "tbsp"), ("Butter", 2, "tbsp"),
+             ("salt", None, None), ("eggs", 2, None)],
+        )
+        self.assertEqual(mapped["ingredients"][0]["said"], "two cloves")
+
+    def test_prompt_asks_for_each_ingredient_once(self):
+        self.assertIn("List each ingredient once", main.PROMPT)
+
     def test_blank_explicit_quantity_is_rejected(self):
         recipe = valid_recipe()
         recipe["ingredients"][0]["quantity"] = " "

@@ -15,6 +15,7 @@ import {
   EXTRACTION_UNAVAILABLE_MESSAGE,
   LINK_VIDEO_TOO_LARGE_MESSAGE,
 } from "@project/services";
+import { recipeCoverUrl } from "../../../../../lib/recipe-cover-url";
 
 // Builds the standard { error: { code, message } } JSON response.
 function errorResponse(code: string, message: string, status: number) {
@@ -127,14 +128,10 @@ export async function GET(
             transcript: source.generatedRecipe.transcript ?? "",
             ocrCandidates: source.generatedRecipe.ocrCandidates ?? [],
             model: source.generatedRecipe.model ?? "",
-            coverImageUrl: source.generatedRecipe.coverImageKey
-              ? `/api/recipes/media/${source.generatedRecipe.id}${
-                  userId === null &&
-                  source.generatedRecipe.visibility === "PRIVATE"
-                    ? `?accessToken=${encodeURIComponent(token ?? "")}`
-                    : ""
-                }`
-              : null,
+            coverImageUrl: recipeCoverUrl(
+              source.generatedRecipe,
+              userId === null && source.generatedRecipe.visibility === "PRIVATE" ? token ?? "" : null,
+            ),
             visibility: source.generatedRecipe.visibility.toLowerCase(),
           }
         : null,

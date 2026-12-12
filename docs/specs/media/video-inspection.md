@@ -83,7 +83,12 @@ provider call, so it is limited per account.
   `summarize` model first, then tries `generate` once if the response is
   truncated, invalid JSON, or does not validate. Requests allow 4,096 output
   tokens, an estimate without an amount becomes an unknown quantity, and a unit
-  already stated in the quantity is dropped. SDK retries are disabled,
+  already stated in the quantity is dropped. The prompt tells the model to
+  list each ingredient once (separate amounts of the same ingredient for
+  different parts of the recipe stay separate rows, with the part in notes),
+  and `map_recipe_to_legacy` drops exact repeats — rows whose name (ignoring
+  case, extra spaces and trailing punctuation), quantity and unit match an
+  earlier row — keeping the first. SDK retries are disabled,
   rate-limit responses stop the fallback, and each attempt logs its model,
   finish reason, and validation outcome without logging prompt or credential
   contents. The returned recipe preserves ingredient quantity estimates and

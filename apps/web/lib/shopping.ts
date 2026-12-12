@@ -2,6 +2,7 @@
 // turning a recipe's ingredients into list items scaled to the servings,
 // formatting amounts and units for display, and parsing typed amounts.
 import { formatAmount, parseAmount, splitLeadingAmount } from "./scale-quantity";
+import { dedupeIngredients } from "./dedupe-ingredients";
 
 export type ShoppingInput = { name: string; quantity: number | null; unit: string | null };
 
@@ -78,7 +79,7 @@ export function toShoppingInput(item: IngredientLike, factor: number): ShoppingI
 
 // All of a recipe's ingredients as list items (at most the server's limit).
 export function toShoppingInputs(items: IngredientLike[], factor: number): ShoppingInput[] {
-  return items
+  return dedupeIngredients(items)
     .map((item) => toShoppingInput(item, factor))
     .filter((item): item is ShoppingInput => item !== null)
     .slice(0, MAX_ITEMS);
@@ -111,4 +112,14 @@ export function parseQuantityInput(value: string): number | null | undefined {
   if (!text) return null;
   const amount = parseAmount(text);
   return amount !== null && amount > 0 && amount <= 100_000 ? amount : undefined;
+}
+
+// The list to select after removing `removedId` from `ids` (chip order): the
+// next one, or the previous one when it was last; null when none is left.
+export function selectionAfterRemoval(ids: string[], removedId: string): string | null {
+  const index = ids.indexOf(removedId);
+  const rest = ids.filter((id) => id !== removedId);
+  if (rest.length === 0) return null;
+  if (index < 0) return rest[0];
+  return rest[Math.min(index, rest.length - 1)];
 }

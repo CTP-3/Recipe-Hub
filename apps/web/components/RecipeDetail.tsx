@@ -4,10 +4,11 @@
 // Create result: round back (and optional share) buttons; the title with time
 // and servings beside a round cover (or dish art); the original-video credit;
 // "Ingredients" with a servings stepper and one card of plain rows (name on
-// the left in Fraunces, the scaled amount on the right, or just the name);
-// the Nutrition card, only when an estimate exists (RecipeNutrition.tsx);
-// "Steps" listed in full in a card like the ingredients; then tips,
-// extra actions and the footer. A bar fixed to the bottom holds "Add to list"
+// the left in Fraunces, the scaled amount on the right, or just the name;
+// exact repeats once); "Steps" listed in full in a card like the
+// ingredients; tips; the collapsed "View macro estimations" section, only
+// when an estimate exists (RecipeNutrition.tsx); then extra actions and the
+// footer. A bar fixed to the bottom holds "Add to list"
 // and the main action (Save to cookbook).
 import Link from "next/link";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -18,6 +19,7 @@ import { BackIcon, ClockIcon, MinusIcon, PlusIcon, ShareIcon, UserIcon } from ".
 import { DISH_ART } from "./illustrations";
 import { baseServings, scaleQuantity } from "../lib/scale-quantity";
 import { displayUnit, formatShoppingAmount, toShoppingInput } from "../lib/shopping";
+import { dedupeIngredients } from "../lib/dedupe-ingredients";
 import type { IngredientInput } from "../lib/nutrition-math";
 
 export type DetailIngredient =
@@ -224,7 +226,9 @@ export default function RecipeDetail({
   const stepCount = recipe.instructions.length;
   const servingsLabel = base ? `${count} serving${count === 1 ? "" : "s"}` : `${count}× batch`;
   const Art = artFor(title);
-  const nutritionInputs = useMemo(() => recipe.ingredients.map(nutritionInput), [recipe.ingredients]);
+  // Exact repeats show (and count) once; see lib/dedupe-ingredients.ts.
+  const ingredients = useMemo(() => dedupeIngredients(recipe.ingredients), [recipe.ingredients]);
+  const nutritionInputs = useMemo(() => ingredients.map(nutritionInput), [ingredients]);
   const foods = useRecipeNutrition(nutritionInputs, signedIn);
   const estimate = nutritionEstimate(nutritionInputs, foods, base, count);
   const stepButton =
@@ -305,9 +309,9 @@ export default function RecipeDetail({
             </button>
           </div>
         </div>
-        {recipe.ingredients.length ? (
+        {ingredients.length ? (
           <ul className="mt-3 divide-y-[1.5px] divide-divider rounded-[22px] border-[1.5px] border-line bg-paper">
-            {recipe.ingredients.map((item, index) => {
+            {ingredients.map((item, index) => {
               const { name, amount, estimated } = describeIngredient(item, factor);
               return (
                 <li key={index} className="flex items-baseline justify-between gap-4 px-5 py-3.5">
@@ -330,8 +334,6 @@ export default function RecipeDetail({
           <p className="mt-3 text-sm text-ink-soft">No ingredients identified.</p>
         )}
       </section>
-
-      <NutritionCard estimate={estimate} />
 
       <section aria-labelledby="steps-heading">
         <h2 id="steps-heading" className="font-display text-[1.75rem] font-bold">
@@ -372,6 +374,8 @@ export default function RecipeDetail({
           </ul>
         </section>
       ) : null}
+
+      <NutritionCard estimate={estimate} />
 
       {actions && <div className="space-y-3">{actions}</div>}
       {footer}

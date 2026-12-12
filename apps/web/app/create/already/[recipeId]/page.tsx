@@ -4,6 +4,7 @@
 import { currentUserId } from "@project/auth";
 import { getGeneratedRecipeForUser } from "@project/domain";
 import AlreadyMade from "../../../../components/create/AlreadyMade";
+import { recipeCoverUrl } from "../../../../lib/recipe-cover-url";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +19,7 @@ export default async function AlreadyMadePage({ params }: { params: Promise<{ re
       recipe={{
         id: recipe.id,
         title: recipe.title,
-        coverSrc: recipe.coverImageKey ? `/api/recipes/media/${recipe.id}` : null,
+        coverSrc: recipeCoverUrl(recipe),
         creator: source.sourceCreatorName ?? (source.sourceCreatorUsername ? `@${source.sourceCreatorUsername}` : null),
       }}
     />

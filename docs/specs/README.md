@@ -51,11 +51,11 @@ store issue state. See [CONTRIBUTING](../../CONTRIBUTING.md) for the full arc.
 
 | Doc | Type | What it covers | Key ADRs |
 |---|---|---|---|
-| [discovery](recipes/discovery.md) | feature | Explore feed: search and time/platform chips over published recipes | — |
+| [discovery](recipes/discovery.md) | feature | Explore feed: 12 newest as photo cards, server-side search by title or creator with Show more, filter chips | — |
 | [cookbook](recipes/cookbook.md) | feature | Cookbook (Recipes / Cookbooks) and recipe detail: ingredient rows, servings scaling, Save to cookbook | — |
 | [cookbooks](recipes/cookbooks.md) | feature | Owner-scoped cookbooks with icons, the new-cookbook sheet and the book view | 0009 |
 | [share-link-create](recipes/share-link-create.md) | feature | Create from a pasted/shared TikTok link or upload, clipboard offer, processing screen, cancel, not-a-recipe screen | — |
-| [video-recipes](recipes/video-recipes.md) | feature | One shared recipe per video, automatic Explore publishing, admin unpublish, new-recipe limit, cover images, bookmarks, not-a-recipe rejection, cancel | — |
+| [video-recipes](recipes/video-recipes.md) | feature | One shared recipe per video, automatic Explore publishing, admin unpublish, cover change and edit, new-recipe limit, cover images, bookmarks, not-a-recipe rejection, cancel | — |
 | [nutrition-lookup](recipes/nutrition-lookup.md) | feature | USDA matches per recipe and the per-serving Nutrition card above a counted-share threshold | 0009 |
 | [shopping-list](recipes/shopping-list.md) | feature | Shop: one shopping list per recipe, scaled to the chosen servings | 0009 |
 ### Account (`account/`)

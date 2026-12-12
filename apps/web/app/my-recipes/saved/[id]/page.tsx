@@ -5,6 +5,7 @@ import { currentUserId } from "@project/auth";
 import { getAccountSettings, getSavedRecipeForUser, savedRecipePayloadSchema } from "@project/domain";
 import OriginalVideoAttribution from "../../../../components/OriginalVideoAttribution";
 import RecipeDetail from "../../../../components/RecipeDetail";
+import { recipeCoverUrl } from "../../../../lib/recipe-cover-url";
 
 export const dynamic = "force-dynamic";
 
@@ -42,7 +43,7 @@ export default async function SavedRecipePage({
   return (
     <RecipeDetail
       recipe={recipe}
-      coverSrc={generated?.coverImageKey ? `/api/recipes/media/${generated.id}` : null}
+      coverSrc={generated ? recipeCoverUrl(generated) : null}
       backHref="/cookbook"
       backLabel="Back to Cookbook"
       signedIn

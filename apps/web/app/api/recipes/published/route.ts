@@ -1,15 +1,19 @@
-// GET /api/recipes/published?cursor=&limit= - published recipes for the home
-// page, newest first, one page at a time. No login required.
+// GET /api/recipes/published?q=&cursor=&limit= - published recipes for the
+// home page, newest first, one page at a time; `q` searches title and creator
+// across every published recipe. No login required.
+// See docs/specs/recipes/discovery.md.
 
-import { listPublishedRecipes } from "@project/domain";
+import { listPublishedRecipes, MAX_RECIPE_SEARCH_LENGTH } from "@project/domain";
 import { dietaryTags, totalMinutes } from "../../../../lib/recipe-minutes";
+import { recipeCoverUrl } from "../../../../lib/recipe-cover-url";
 
 // Builds the standard { error: { code, message } } JSON response.
 function errorResponse(code: string, message: string, status: number) {
   return Response.json({ error: { code, message } }, { status });
 }
 
-// Checks limit (1-50), then returns { recipes, nextCursor }.
+// Checks q (trimmed; blank = no search; at most 80 characters) and limit
+// (1-50), then returns { recipes, nextCursor }.
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const cursor = url.searchParams.get("cursor") ?? undefined;
@@ -21,9 +25,17 @@ export async function GET(request: Request) {
   ) {
     return errorResponse("INVALID_REQUEST", "Limit must be between 1 and 50.", 400);
   }
+  const search = (url.searchParams.get("q") ?? "").trim();
+  if (search.length > MAX_RECIPE_SEARCH_LENGTH) {
+    return errorResponse(
+      "INVALID_REQUEST",
+      `Search text must be at most ${MAX_RECIPE_SEARCH_LENGTH} characters.`,
+      400,
+    );
+  }
 
   try {
-    const result = await listPublishedRecipes(cursor, requestedLimit);
+    const result = await listPublishedRecipes(cursor, requestedLimit, search || undefined);
     return Response.json({
       recipes: result.recipes.map((recipe) => ({
         id: recipe.id,
@@ -35,9 +47,7 @@ export async function GET(request: Request) {
           typeof recipe.recipe.description === "string"
             ? recipe.recipe.description
             : "",
-        image: recipe.coverImageKey
-          ? `/api/recipes/media/${recipe.id}`
-          : null,
+        image: recipeCoverUrl(recipe),
         totalMinutes: totalMinutes(recipe.recipe),
         dietaryTags: dietaryTags(recipe.recipe),
         sourcePlatform:

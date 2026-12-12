@@ -3,10 +3,12 @@
 // Explore feed (/): search bar with avatar, filter chips, a "Turn any TikTok
 // into a recipe" banner linking to Create, and "Recommended": the newest
 // published recipes from GET /api/recipes/published, at most
-// RECOMMENDED_LIMIT of them. Chips are toggles over real recipe data (see
+// RECOMMENDED_LIMIT of them. Typing searches every published recipe on the
+// server (debounced; stale answers ignored) and shows "Search results" with
+// Show more. Chips are toggles over the recipes on screen (see
 // lib/explore-filters.ts). See docs/specs/recipes/discovery.md.
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import RecipeCard from "../RecipeCard";
 import { ChefHatBanner, PotIllustration } from "../illustrations";
 import { LinkIcon, SearchIcon, UserIcon } from "../icons";
@@ -24,8 +26,34 @@ type PublishedRecipe = {
   sourceCreatorName: string | null;
 };
 
-// The most recipes Recommended shows.
-const RECOMMENDED_LIMIT = 6;
+// The most recipes Recommended shows, and the size of each search page.
+const RECOMMENDED_LIMIT = 12;
+const SEARCH_PAGE_SIZE = 12;
+// Wait this long after the last keystroke before searching.
+const SEARCH_DEBOUNCE_MS = 300;
+// Matches the API's limit.
+const MAX_SEARCH_LENGTH = 80;
+
+type Page = { recipes: PublishedRecipe[]; nextCursor: string | null };
+
+// Fetches one page of published recipes (optionally a search) and checks its
+// shape.
+async function fetchPage(params: Record<string, string>): Promise<Page> {
+  const response = await fetch(`/api/recipes/published?${new URLSearchParams(params)}`, { cache: "no-store" });
+  const result: unknown = await response.json().catch(() => null);
+  if (!response.ok) throw new Error("Unable to load recipes.");
+  if (
+    !result ||
+    typeof result !== "object" ||
+    !("recipes" in result) ||
+    !Array.isArray(result.recipes) ||
+    !result.recipes.every(isPublishedRecipe)
+  ) {
+    throw new Error("Explore returned an invalid recipe list.");
+  }
+  const nextCursor = "nextCursor" in result && typeof result.nextCursor === "string" ? result.nextCursor : null;
+  return { recipes: result.recipes as PublishedRecipe[], nextCursor };
+}
 
 // String-or-null check used by the response validator.
 const optionalString = (value: unknown) => value === null || typeof value === "string";
@@ -58,26 +86,26 @@ export default function ExploreFeed({
   const [recipes, setRecipes] = useState<PublishedRecipe[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // The search being shown (the trimmed text, after the debounce); "" shows
+  // Recommended.
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<PublishedRecipe[]>([]);
+  // The query `results` belong to, so results never show under another one.
+  const [resultsFor, setResultsFor] = useState("");
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [searchError, setSearchError] = useState<"" | "first" | "more">("");
+  // Increases with every search request; an answer for an older one is dropped.
+  const latestSearch = useRef(0);
 
   // Fetches the newest published recipes.
   async function load() {
     setLoading(true);
     setError("");
     try {
-      const query = new URLSearchParams({ limit: String(RECOMMENDED_LIMIT) });
-      const response = await fetch(`/api/recipes/published?${query}`, { cache: "no-store" });
-      const result: unknown = await response.json().catch(() => null);
-      if (!response.ok) throw new Error("Unable to load recipes.");
-      if (
-        !result ||
-        typeof result !== "object" ||
-        !("recipes" in result) ||
-        !Array.isArray(result.recipes) ||
-        !result.recipes.every(isPublishedRecipe)
-      ) {
-        throw new Error("Explore returned an invalid recipe list.");
-      }
-      setRecipes((result.recipes as PublishedRecipe[]).slice(0, RECOMMENDED_LIMIT));
+      const page = await fetchPage({ limit: String(RECOMMENDED_LIMIT) });
+      setRecipes(page.recipes.slice(0, RECOMMENDED_LIMIT));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to load recipes.");
     } finally {
@@ -89,16 +117,66 @@ export default function ExploreFeed({
     void load();
   }, []);
 
-  // Loaded recipes matching the chip and the search text (title, description
-  // or creator).
-  const visible = useMemo(() => {
-    const needle = search.trim().toLowerCase();
-    return applyExploreFilter(recipes, filter).filter((recipe) =>
-      `${recipe.title} ${recipe.description} ${recipe.sourceCreatorUsername ?? ""} ${recipe.sourceCreatorName ?? ""}`
-        .toLowerCase()
-        .includes(needle),
-    );
-  }, [recipes, search, filter]);
+  // The debounce: the box's trimmed text becomes the query 300 ms after the
+  // last change.
+  useEffect(() => {
+    const text = search.trim();
+    const timer = setTimeout(() => setQuery(text), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  // Loads the first page for `text`, or the next page after `cursor`.
+  const runSearch = useCallback(async (text: string, cursor: string | null) => {
+    const request = ++latestSearch.current;
+    if (cursor) setLoadingMore(true);
+    else {
+      setSearching(true);
+      setResults([]);
+      setNextCursor(null);
+    }
+    setSearchError("");
+    try {
+      const page = await fetchPage({
+        q: text,
+        limit: String(SEARCH_PAGE_SIZE),
+        ...(cursor ? { cursor } : {}),
+      });
+      if (request !== latestSearch.current) return;
+      setResults((current) => (cursor ? [...current, ...page.recipes] : page.recipes));
+      setResultsFor(text);
+      setNextCursor(page.nextCursor);
+    } catch {
+      if (request === latestSearch.current) setSearchError(cursor ? "more" : "first");
+    } finally {
+      if (request === latestSearch.current) {
+        setSearching(false);
+        setLoadingMore(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!query) {
+      latestSearch.current += 1; // drop any search still in flight
+      setSearching(false);
+      setLoadingMore(false);
+      setSearchError("");
+      return;
+    }
+    void runSearch(query, null);
+  }, [query, runSearch]);
+
+  const isSearch = query.length > 0;
+  const current = !isSearch || resultsFor === query;
+  // The recipes on screen (Recommended or the search results so far) that
+  // match the chip.
+  const visible = useMemo(
+    () => (current ? applyExploreFilter(isSearch ? results : recipes, filter) : []),
+    [current, isSearch, results, recipes, filter],
+  );
+  // Waiting for a search's first page (also the moment before it is sent).
+  const busy = isSearch ? searching || (!current && !searchError) : loading;
+  const failed = isSearch ? searchError === "first" : Boolean(error);
 
   return (
     <div className="space-y-3.5 px-5">
@@ -118,6 +196,7 @@ export default function ExploreFeed({
             type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
+            maxLength={MAX_SEARCH_LENGTH}
             placeholder="Get inspired"
             className="h-12 w-full rounded-[24px] border-[1.5px] border-field bg-paper pl-12 pr-4 text-base text-ink placeholder:text-ink-soft"
           />
@@ -172,15 +251,15 @@ export default function ExploreFeed({
 
       <section aria-labelledby="recommended-heading" className="space-y-3.5">
         <h2 id="recommended-heading" className="font-display text-[22px] font-bold text-ink">
-          Recommended
+          {isSearch ? "Search results" : "Recommended"}
         </h2>
 
-        {error && (
+        {failed && (
           <div className="rounded-[18px] bg-terracotta-soft p-4 text-sm text-ink">
-            <p role="alert">{error}</p>
+            <p role="alert">{isSearch ? "Unable to search recipes." : error}</p>
             <button
               type="button"
-              onClick={() => void load()}
+              onClick={() => void (isSearch ? runSearch(query, null) : load())}
               className="mt-2 min-h-11 font-bold text-brand underline underline-offset-2"
             >
               Try again
@@ -189,32 +268,58 @@ export default function ExploreFeed({
         )}
 
         {visible.length > 0 ? (
-          <ul className="space-y-3">
+          <ul className="grid grid-cols-2 gap-3">
             {visible.map((recipe, index) => (
               <li key={recipe.id}>
-                <RecipeCard recipe={recipe} index={index} />
+                <RecipeCard recipe={recipe} index={index} variant="card" />
               </li>
             ))}
           </ul>
-        ) : loading ? (
-          <ul aria-hidden="true" className="space-y-3">
-            {[0, 1, 2].map((key) => (
-              <li key={key} className="h-[111px] animate-pulse rounded-[20px] bg-sage-soft" />
+        ) : busy ? (
+          <ul aria-hidden="true" className="grid grid-cols-2 gap-3">
+            {[0, 1, 2, 3].map((key) => (
+              <li key={key} className="aspect-[3/4] animate-pulse rounded-[20px] bg-sage-soft" />
             ))}
           </ul>
-        ) : error ? null : (
+        ) : failed ? null : (
           <div className="flex flex-col items-center rounded-[20px] border-[1.5px] border-line bg-paper px-6 py-10 text-center">
             <PotIllustration />
             <p className="mt-4 font-display text-lg font-bold text-ink">
-              {recipes.length === 0
+              {!isSearch && recipes.length === 0
                 ? "No recipes have been published yet."
                 : "No recipes match your search."}
             </p>
             <p className="mt-1 text-sm text-ink-soft">
-              {recipes.length === 0
+              {!isSearch && recipes.length === 0
                 ? "Turn a cooking video into the first one."
                 : "Try another word or filter."}
             </p>
+          </div>
+        )}
+
+        {isSearch && searchError === "more" && (
+          <div className="rounded-[18px] bg-terracotta-soft p-4 text-sm text-ink">
+            <p role="alert">Unable to load more recipes.</p>
+            <button
+              type="button"
+              onClick={() => void runSearch(query, nextCursor)}
+              className="mt-2 min-h-11 font-bold text-brand underline underline-offset-2"
+            >
+              Try again
+            </button>
+          </div>
+        )}
+
+        {isSearch && current && nextCursor && !searching && searchError !== "more" && (
+          <div className="flex justify-center">
+            <button
+              type="button"
+              onClick={() => void runSearch(query, nextCursor)}
+              disabled={loadingMore}
+              className="min-h-12 rounded-full border-[1.5px] border-brand px-7 text-base font-bold text-brand hover:bg-sage-soft disabled:opacity-60"
+            >
+              {loadingMore ? "Loading…" : "Show more"}
+            </button>
           </div>
         )}
       </section>
