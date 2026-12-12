@@ -183,6 +183,7 @@ export async function listSavedRecipesForUser(userId: string) {
           id: true,
           recipe: true,
           coverImageKey: true,
+          updatedAt: true,
           videoSource: {
             select: {
               sourcePlatform: true,

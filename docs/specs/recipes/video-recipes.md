@@ -19,8 +19,20 @@ they want in their own cookbooks and shopping lists.
 - `apps/web/components/explore/ExploreFeed.tsx`,
   `apps/web/components/cookbook/Cookbook.tsx`, and
   `apps/web/app/recipe/[id]/page.tsx` — published Explore cards, saved
-  recipes, recipe details, the admin Unpublish control.
+  recipes, recipe details, the admin controls (Unpublish, Change cover
+  image, Edit recipe).
+- `apps/web/app/api/admin/recipes/[id]/` — admin routes: `unpublish`
+  (POST), `cover` (POST), and the recipe itself (PUT, edit).
+- `apps/web/app/recipe/[id]/edit/page.tsx`,
+  `apps/web/components/admin/RecipeEditForm.tsx`,
+  `apps/web/components/admin/ChangeCoverButton.tsx` — the admin edit page
+  and cover control.
 - `packages/domain/src/admin.ts` — `isAdmin(email)` from `ADMIN_EMAILS`.
+- `packages/domain/src/recipe-edit.ts` — `recipeEditSchema` (the edit body)
+  and `updateGeneratedRecipeContent`; `apps/web/lib/image-type.ts` —
+  image type from magic bytes.
+- Tests: `tests/admin-cover-route.test.ts`, `tests/admin-recipe-edit.test.ts`,
+  `tests/admin-recipe-edit-page.test.tsx`.
 - `packages/domain/src/recipe-validity.ts` — `RECIPE_MINIMUMS`,
   `NOT_A_RECIPE`, `isRealRecipe`.
 - `apps/worker/src/index.ts` — idempotent extraction and cover storage jobs.
@@ -130,10 +142,74 @@ they want in their own cookbooks and shopping lists.
   contributor and users who saved it, and a later submission of the same video returns it
   as already made rather than reprocessing or republishing it. Non-admins
   get 404 from the admin route.
+- **Admin: change cover image.** `POST /api/admin/recipes/:id/cover` takes
+  multipart form data with one `image` file. Checks, in order: not an admin
+  → 404 (whatever the body); no such recipe (any visibility) → 404; no
+  `image` file or an empty one → 400 `INVALID_REQUEST`; over 5 MB → 413
+  `FILE_TOO_LARGE`; first bytes not a JPEG (`FF D8 FF`), PNG
+  (`89 50 4E 47 0D 0A 1A 0A`) or WebP (`RIFF` … `WEBP`) → 400
+  `UNSUPPORTED_MEDIA_TYPE`, whatever the file name or declared type says.
+  A valid image is stored through the blob seam (`uploadAttachment`) as
+  `<recipeId>/cover-<timestamp>.<jpg|png|webp>` with the content type taken
+  from the magic bytes; the recipe's `coverImageKey` is set to it (which
+  moves `updatedAt`), then the old cover blob is deleted, best effort; 204.
+  Storage failing → 503 `STORAGE_UNAVAILABLE` and the recipe is unchanged.
+  On the recipe page an admin sees **Change cover image** next to
+  Unpublish: it opens the file picker (JPEG, PNG or WebP), uploads, shows
+  progress and any error inline, and refreshes the page on success.
+- **Admin: edit a recipe.** Admins fix AI mistakes in the shared recipe.
+  An admin sees **Edit recipe** next to Unpublish; it opens
+  `/recipe/:id/edit` (any visibility). The page checks the session's admin
+  status on the server before loading anything and renders the not-found
+  page for anyone who is not an admin (signed out included) and for an
+  unknown recipe, the same as the API.
+  The page, headed "Edit recipe" in Fraunces, has fields for title,
+  description, prep and cook minutes, servings; ingredient rows (name,
+  amount, unit) with **Add ingredient** and a remove button per row; steps
+  (text area each) with **Add step**, remove, and **Move up** / **Move
+  down** buttons; and tips with **Add tip** and remove. Every control is a
+  real button or input, at least 44px, reachable and usable by keyboard,
+  with a visible label. **Save** sends `PUT /api/admin/recipes/:id`;
+  **Cancel** returns to the recipe without saving. A rejected save shows the
+  server's message inline above Save and keeps the form as typed; a field
+  the browser can check (required title, whole-number minutes) shows its
+  message under the field. On success the page returns to `/recipe/:id`,
+  which shows the edited recipe.
+- **The edit route.** `PUT /api/admin/recipes/:id` with JSON
+  `{ title, description, prepMinutes, cookMinutes, servings, ingredients,
+  steps, tips }`. Not an admin → 404 (before the body is read); no such
+  recipe → 404; the body is validated by `recipeEditSchema` in
+  `packages/domain` with the extraction output's limits and shape — title
+  1–500 characters (trimmed), description up to 10 000 or null, minutes a
+  whole number ≥ 0 or null, servings a whole number ≥ 1 or null,
+  1–500 ingredients `{ name (1–500), quantity (text up to 200, or null),
+  unit (up to 100, or null), estimated?, said?, notes? }` with an estimated
+  row needing a quantity, 1–500 steps (1–10 000 characters each), up to 200
+  tips (1–5 000 each), unknown fields refused. A body that fails is 400
+  `INVALID_REQUEST` with a message naming the first problem (for example
+  "Step 3 is empty."). With fewer than `RECIPE_MINIMUMS` (one ingredient,
+  one step) it is 422 `NOT_A_RECIPE`, as for saving. A valid edit replaces
+  those fields in the stored recipe: `title` (column and JSON),
+  `description`, `servings`, `prep_minutes`/`prep_time` and
+  `cook_minutes`/`cook_time` ("25 min" or null), `ingredients` (a quantity
+  that is a plain number such as "2" or "0.5" is stored as a number, other
+  text such as "1 1/2" or "a pinch" as written), `instructions` (renumbered
+  from 1) and `steps`, and `tips`. Everything else — equipment,
+  temperature, dietary tags, transcript, attribution, visibility, cover —
+  is kept. In the same transaction, every bookmark of the recipe gets the
+  new title (bookmark rows keep a copy of the title for Cookbook lists).
+  `updatedAt` moves, so cover URLs and pages refresh; 204. The
+  edit form sends each row's existing `estimated`, `said` and `notes`, and
+  clears them on a row whose amount or unit the admin changes, so a
+  corrected amount is no longer shown as "about".
+- Edited recipes render through the same page, servings scaler, nutrition
+  estimate, Add to list and bookmarks as extracted ones; bookmarks point at
+  the shared recipe and show the edit.
 - **What a user can do with a recipe.** Whoever submitted it, the only
   actions are **Save to cookbook** and **Add to list**. Saving creates the
   user's own bookmark and never changes the shared recipe. There is no
-  regenerate feature: no button, no endpoint, no queue message.
+  regenerate feature: no button, no endpoint, no queue message. Only admins
+  can change a recipe's content or cover.
 - A generated recipe is stored once and can be bookmarked by multiple users.
   Bookmark writes are authenticated, owner-scoped, and idempotent. Removing a
   bookmark does not delete the generated recipe.
@@ -189,6 +265,19 @@ they want in their own cookbooks and shopping lists.
 | An unauthenticated user bookmarks | Return 401 and make no change. |
 | An admin unpublishes a recipe | Gone from Explore; 404 to the public; still in savers' cookbooks. |
 | A non-admin calls the unpublish route | 404. |
+| An admin uploads a 300 KB PNG as the cover | 204; stored as `…/cover-<ts>.png`, `image/png`; the page shows it. |
+| A non-admin (or signed out) posts a cover | 404; nothing stored. |
+| `evil.html` renamed `photo.jpg`, type `image/jpeg` | 400 `UNSUPPORTED_MEDIA_TYPE`; nothing stored. |
+| A 6 MB JPEG | 413 `FILE_TOO_LARGE`. |
+| Cover form without an `image` field | 400 `INVALID_REQUEST`. |
+| Cover or edit for an unknown recipe id | 404. |
+| Admin changes "2 tbsp salt" to "1 tsp salt" and saves | 204; page shows "1 tsp"; scaler and nutrition use it. |
+| Admin moves step 3 up | Saved as step 2; numbering is 1, 2, 3…. |
+| Edit with title "   " or a blank step | 400 `INVALID_REQUEST` naming it; nothing saved. |
+| Edit removing every ingredient | 422 `NOT_A_RECIPE`; nothing saved. |
+| Edit the title of a recipe 3 users saved | Their Cookbook rows show the new title. |
+| A non-admin sends a valid edit | 404; nothing saved. |
+| A non-admin opens `/recipe/:id/edit` | 404 page. |
 | 21st new recipe from one account in 24 h | 429 `RATE_LIMITED`. |
 | `POST /api/recipes/jobs/:id/regenerate` | 404 (route removed). |
 | Cover extraction or blob storage is unavailable | Keep the recipe and display a compact cover-unavailable message. |
@@ -229,6 +318,18 @@ they want in their own cookbooks and shopping lists.
 - Verify a finished valid recipe is `PUBLIC` without any publish call, an
   admin (listed in `ADMIN_EMAILS`) can unpublish it, a non-admin gets 404,
   and the 21st new recipe in 24 hours is refused with 429.
+- `tests/admin-cover-route.test.ts` (non-admin 404, valid image stored,
+  disguised file refused, over 5 MB, missing image, unknown recipe) and
+  `tests/admin-recipe-edit.test.ts` (non-admin 404, valid edit saved and
+  `updatedAt` moved, invalid input rejected, unknown recipe 404), and
+  `tests/admin-recipe-edit-page.test.tsx` (the edit page calls `notFound()`
+  for a non-admin, signed out, or an unknown recipe, and renders the form
+  for an admin).
+- As an admin with `pnpm dev`: change a cover and see it on the recipe page
+  and Explore after a reload; edit an ingredient amount, reorder two steps,
+  add and remove a tip, save, and check the scaler and nutrition card.
+  Keyboard only, complete an edit. As a non-admin, `curl -X PUT` the edit
+  route and open `/recipe/:id/edit`: both 404.
 - `grep -ri regenerate apps packages` finds nothing.
 - Manually submit a public TikTok link, observe progress, see the recipe on
   Explore, then submit its short link from another account and see "We
@@ -251,6 +352,16 @@ they want in their own cookbooks and shopping lists.
   and is cached.
 - Admins come from an environment list rather than a database flag: no
   migration and no admin UI to secure.
+- Admin routes answer 404, never 403, to everyone else, and authorize only
+  from the session email; the recipe id in the URL only picks the recipe.
+- Edits overwrite the shared recipe in place with no revision history: the
+  schema has no history table, so there is no event to write. The recipe
+  update and the bookmark-title update are one transaction. Undoing an edit
+  means editing again.
+- Uploaded cover types are decided by magic bytes, never by file name or
+  the browser's content type, because the cover is served back with that
+  type. Images are stored as uploaded (no resizing or re-encoding: no new
+  dependency).
 - Existing private recipes that pass validation are published by a one-off
   migration when this lands; the uploaded videos behind them are already
   gone.
@@ -259,8 +370,8 @@ they want in their own cookbooks and shopping lists.
   open for the extraction duration.
 
 ## Out of scope
-- AI-generated images, editing recipe content, regenerating a recipe,
-  social comments, and collaborative cookbooks are not part of this
-  behavior.
+- AI-generated images, editing by non-admins, editing a user's own saved
+  copy, regenerating a recipe, social comments, and collaborative cookbooks
+  are not part of this behavior.
 - Authentication changes are covered by [auth.md](../auth.md); storage
   contracts are covered by [storage.md](../storage.md).

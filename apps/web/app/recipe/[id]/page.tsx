@@ -1,6 +1,8 @@
 // Recipe detail page (/recipe/:id) for a generated recipe. Visible if it is
 // published, or the user contributed or saved it; otherwise 404. The only
-// actions are Save to cookbook and Add to list; admins also get Unpublish.
+// actions are Save to cookbook and Add to list; admins also get Unpublish,
+// Change cover image and Edit recipe.
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { auth } from "@project/auth";
 import { getAccountSettings, getGeneratedRecipeForUser, isAdmin, savedRecipePayloadSchema } from "@project/domain";
@@ -8,6 +10,8 @@ import OriginalVideoAttribution from "../../../components/OriginalVideoAttributi
 import RecipeDetail from "../../../components/RecipeDetail";
 import SaveGeneratedRecipeButton from "../../../components/SaveGeneratedRecipeButton";
 import UnpublishRecipeButton from "../../../components/UnpublishRecipeButton";
+import ChangeCoverButton from "../../../components/admin/ChangeCoverButton";
+import { recipeCoverUrl } from "../../../lib/recipe-cover-url";
 
 export const dynamic = "force-dynamic";
 
@@ -38,7 +42,7 @@ export default async function RecipeDetailPage({
 
   const { recipe, transcript, ocrCandidates, model, sourceVideo } = parsed.data;
   const source = generated.videoSource;
-  const coverSrc = generated.coverImageKey ? `/api/recipes/media/${generated.id}` : null;
+  const coverSrc = recipeCoverUrl(generated);
 
   return (
     <RecipeDetail
@@ -81,7 +85,15 @@ export default async function RecipeDetailPage({
       }
       actions={
         isAdmin(session?.user?.email) ? (
-          <UnpublishRecipeButton recipeId={generated.id} published={generated.visibility === "PUBLIC"} />
+          <UnpublishRecipeButton recipeId={generated.id} published={generated.visibility === "PUBLIC"}>
+            <ChangeCoverButton recipeId={generated.id} />
+            <Link
+              href={`/recipe/${encodeURIComponent(generated.id)}/edit`}
+              className="inline-flex min-h-11 items-center rounded-full border-[1.5px] border-brand px-4 text-sm font-bold text-brand hover:bg-sage-soft"
+            >
+              Edit recipe
+            </Link>
+          </UnpublishRecipeButton>
         ) : undefined
       }
       footer={

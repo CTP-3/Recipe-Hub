@@ -2,6 +2,7 @@
 // page shows (title, time, servings, ingredient and step counts, cover) and
 // where "Open recipe" goes. Pure, so the API route and tests share it.
 import { totalMinutes } from "./recipe-minutes";
+import { recipeCoverUrl } from "./recipe-cover-url";
 
 export type BookPage = {
   savedId: string;
@@ -27,7 +28,7 @@ export function bookPage(saved: {
   id: string;
   title: string;
   recipe: unknown;
-  generatedRecipe: { id: string; recipe: unknown; coverImageKey: string | null } | null;
+  generatedRecipe: { id: string; recipe: unknown; coverImageKey: string | null; updatedAt: Date | string } | null;
 }): BookPage {
   const recipe = asRecord(saved.generatedRecipe?.recipe ?? saved.recipe) ?? {};
   const list = (key: string) => (Array.isArray(recipe[key]) ? (recipe[key] as unknown[]).length : 0);
@@ -36,7 +37,7 @@ export function bookPage(saved: {
     savedId: saved.id,
     title: saved.title,
     href: generatedId ? `/recipe/${generatedId}` : `/my-recipes/saved/${saved.id}`,
-    image: generatedId && saved.generatedRecipe?.coverImageKey ? `/api/recipes/media/${generatedId}` : null,
+    image: saved.generatedRecipe ? recipeCoverUrl(saved.generatedRecipe) : null,
     minutes: totalMinutes(recipe),
     servings: servingsOf(recipe.servings),
     ingredientCount: list("ingredients"),

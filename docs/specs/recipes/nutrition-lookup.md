@@ -26,7 +26,8 @@ estimate only when it can stand behind it, and show nothing otherwise.
   `NUTRITION_MIN_COUNTED_SHARE`, `hasEnoughForEstimate`,
   `isNegligibleIngredient`.
 - `apps/web/components/RecipeNutrition.tsx` — `useRecipeNutrition`,
-  `nutritionEstimate`, `NutritionCard`; used by `RecipeDetail.tsx`.
+  `nutritionEstimate`, `NutritionCard` (collapsible); used by
+  `RecipeDetail.tsx`.
 - `packages/domain/src/nutrition.ts` — name cleaning, cached references,
   user mapping reads.
 - `packages/db/prisma/schema.prisma` — `NutritionReference`,
@@ -79,16 +80,27 @@ estimate only when it can stand behind it, and show nothing otherwise.
   that share is at least one half (`hasEnoughForEstimate`). The page skips
   the lookup entirely when fewer than that share even have a measurable
   amount.
-- When an estimate exists, signed-in users see a sage card after the
-  ingredients: "Nutrition · estimate per serving" with four columns —
-  kcal, protein, carbs, fat (grams), and "Based on 6 of 10 ingredients"
-  (counted / total, negligible ones excluded). Recipes without a positive
+- When an estimate exists, signed-in users see a sage section at the very
+  bottom of the recipe content — below the steps and tips, above the admin
+  controls, the "Added by" note and the bottom bar. It starts collapsed:
+  only a full-width button (at least 44px) labelled **View macro
+  estimations**, with `aria-expanded="false"` and `aria-controls` naming the
+  panel. Activating it (click, Enter or Space) opens the panel, sets
+  `aria-expanded="true"` and relabels it **Hide macro estimations**; again
+  closes it. The panel holds the estimate label ("estimate per serving"),
+  four columns — kcal, protein, carbs, fat (grams) — "Based on 6 of 10
+  ingredients" (counted / total, negligible ones excluded), and a visible
+  note: "Estimates come from USDA FoodData Central and can be off. Salt,
+  spices, herbs and water are not counted." Recipes without a positive
   servings value show the whole recipe — "estimate · whole recipe", or
   "estimate · whole recipe × 2" when the stepper is at 2 batches; servings
   are never inferred and nothing is divided by a missing or zero value.
-  Without an estimate — signed out, loading,
-  lookup failed, or too little counted — there is no card, placeholder or
-  error; the rest of the recipe always renders.
+  The panel's values follow the stepper while open or closed. Without an
+  estimate — signed out, loading, lookup failed, or too little counted —
+  there is no button, section, placeholder or error; the rest of the recipe
+  always renders.
+- Ingredient rows repeated exactly (same name, amount and unit; see
+  [cookbook.md](cookbook.md)) are looked up and counted once.
 - Ingredient rows are not interactive; there is no per-ingredient lookup
   sheet, search or "Use this" control.
 - The USDA key stays in the Python service's environment and is sent in the
@@ -98,28 +110,34 @@ estimate only when it can stand behind it, and show nothing otherwise.
 
 | State / input | Behavior |
 |---|---|
-| Signed in, 6 of 8 ingredients counted | Card with per-serving kcal, protein, carbs, fat; "Based on 6 of 8 ingredients". |
-| 3 of 8 counted | No card. |
-| 1 of 2 counted | Card (exactly half). |
-| 14 ingredients, 4 of them salt/pepper/spices, 6 of the other 10 counted, no servings | Card: "estimate · whole recipe", "Based on 6 of 10 ingredients". |
+| Signed in, 6 of 8 ingredients counted | "View macro estimations" (collapsed) at the bottom; opened: per-serving kcal, protein, carbs, fat; "Based on 6 of 8 ingredients"; the USDA note. |
+| Open it | Label "Hide macro estimations", `aria-expanded="true"`. |
+| 3 of 8 counted | No section. |
+| 1 of 2 counted | Section (exactly half). |
+| 14 ingredients, 4 of them salt/pepper/spices, 6 of the other 10 counted, no servings | Opened: "estimate · whole recipe", "Based on 6 of 10 ingredients". |
+| "2 eggs" listed twice | Counted once: "Based on 1 of 1 ingredient". |
 | "flour" | Pinned to all-purpose wheat flour, not a search result. |
 | A name whose best generic match scores below 0.6 | Branded match if one passes, else not matched. |
 | "5 tbsp" burger sauce, USDA portions "1 tbsp" 16 g and "serving (2 tbsp)" 30 g | 80 g. |
-| Signed out | No card; no nutrition request. |
-| Python service down | No card; recipe renders normally. |
+| Signed out | No section; no nutrition request. |
+| Python service down | No section; recipe renders normally. |
 | Servings stepper 4 → 6 | Per-serving values stay the same. |
 | `names` with 41 entries | 400. |
 | Name `"<>{}"` | Skipped (`source: "none"`). |
 
 ## Verify
-- `pnpm test` (the nutrition and quantity test files above; the threshold
+- `pnpm test` (the nutrition and quantity test files above, and
+  `tests/nutrition-card.test.tsx`: collapsed on first render, the open
+  view, nothing without an estimate, and its place below the steps and tips;
+  the threshold
   is covered at, just below and just above one half, and on the extracted
   "McChicken Burger at Home" recipe), `pnpm typecheck`, `pnpm build`;
   `cd services/recipe-extraction && python3 -m unittest
   tests.test_nutrition tests.test_api_routes tests.test_quantity -v`.
 - With `USDA_API_KEY` set and signed in: a recipe with mostly weighed
-  amounts shows the card; one with mostly "to taste" shows none. Stop the
-  Python service and reload: the recipe renders, no card, no error.
+  amounts shows "View macro estimations" below the steps and tips; open and
+  close it by keyboard; one with mostly "to taste" shows none. Stop the
+  Python service and reload: the recipe renders, no section, no error.
 - Check that the USDA key appears in no browser request, URL or log line.
 
 ## Constraints & decisions
@@ -127,8 +145,11 @@ estimate only when it can stand behind it, and show nothing otherwise.
   approximate by design (one editable file) and only fill gaps USDA leaves,
   mostly Branded foods, which have no portions. An estimate built from
   fewer than half the relevant ingredients is hidden rather than shown with
-  a caveat, so a visible number is reasonably grounded; the card always
-  says "estimate" and how many ingredients it rests on.
+  a caveat, so a visible number is reasonably grounded; the panel always
+  says "estimate", how many ingredients it rests on, and that it can be off.
+- The estimate is collapsed and last because it is secondary to cooking:
+  ingredients and steps come first, and the numbers show only when asked
+  for.
 - Salt, spices and herbs would otherwise sink most recipes below the
   threshold while adding almost nothing, so they do not count either way.
 - Servings are not inferred: a guessed divisor would present an invented

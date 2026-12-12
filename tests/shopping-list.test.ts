@@ -4,6 +4,7 @@
 // delete, clear checked; validation; and owner scoping (404 for anyone
 // else's list, item or unreadable recipe). See docs/specs/recipes/shopping-list.md.
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { selectionAfterRemoval } from "../apps/web/lib/shopping";
 
 const session = vi.hoisted(() => ({ userId: "shopper" as string | null }));
 vi.mock("../packages/auth/src/auth", () => ({
@@ -170,6 +171,19 @@ describe("shopping lists API", () => {
     expect((await open(listId)).items!.map((item) => item.name)).toEqual(["lemons"]);
   });
 
+  it("removes the owner's whole list with its items; an unknown or already removed list is 404", async () => {
+    const { json } = await addToList(stew.id, 3);
+    const listId = json.list.id;
+    await addToList(soup.id, 1);
+
+    expect((await routes.list.DELETE(request("DELETE"), ctx(listId))).status).toBe(204);
+    expect((await open(listId)).status).toBe(404);
+    expect(await prisma.shoppingListItem.count({ where: { listId } })).toBe(0);
+    expect((await lists()).map((list) => list.title)).toEqual(["Soup"]);
+    expect((await routes.list.DELETE(request("DELETE"), ctx(listId))).status).toBe(404);
+    expect((await routes.list.DELETE(request("DELETE"), ctx("no-such-list"))).status).toBe(404);
+  });
+
   it("scopes everything to the owner: 404 for someone else's list, item or private recipe", async () => {
     const { json } = await addToList(soup.id, 1);
     const listId = json.list.id;
@@ -189,5 +203,14 @@ describe("shopping lists API", () => {
     expect((await addToList(hidden.id, 1)).status).toBe(404);
     expect((await addToList("no-such-recipe", 1)).status).toBe(404);
     expect((await open(listId)).items).toHaveLength(2); // untouched by the other user
+  });
+});
+
+describe("selectionAfterRemoval", () => {
+  it("selects the next list, the previous one when the last is removed, or none", () => {
+    expect(selectionAfterRemoval(["soup", "stew", "pie"], "soup")).toBe("stew");
+    expect(selectionAfterRemoval(["soup", "stew", "pie"], "stew")).toBe("pie");
+    expect(selectionAfterRemoval(["soup", "stew", "pie"], "pie")).toBe("stew");
+    expect(selectionAfterRemoval(["soup"], "soup")).toBeNull();
   });
 });

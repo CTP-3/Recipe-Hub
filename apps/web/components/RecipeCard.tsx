@@ -1,10 +1,13 @@
 "use client";
 
-// Recipe rows used on Explore and in the Cookbook. Two looks, each a fixed
-// size so every row in a list matches:
-// - "feature" (Explore): the recipe name (two lines max) and time on the
-//   left, a 104x84 tile on the right with the cover photo, or dish art when
-//   there is none. The whole card links to the recipe.
+// Recipe cards used on Explore and in the Cookbook. Three looks, each a fixed
+// shape so every card in a list matches:
+// - "card" (Explore grid): the cover photo on top at 4:3 (dish art when there
+//   is none or it fails to load), the name below (two lines max) and the time
+//   at the bottom. Fills its grid cell's height. The whole card links.
+// - "feature": the recipe name (two lines max) and time on the left, a
+//   104x84 tile on the right with the cover photo, or dish art when there is
+//   none. The whole card links to the recipe.
 // - "compact" (Cookbook): a 56px tile on the left, the name, "45 min", and an
 //   optional `action` button on the right. The name link
 //   stretches over the row; `action` and `footer` sit above it.
@@ -21,7 +24,7 @@ type RecipeCardProps = {
     href?: string;
     totalMinutes?: number | null;
   };
-  variant?: "feature" | "compact";
+  variant?: "card" | "feature" | "compact";
   // Position in the list; picks the tile colour and fallback art.
   index?: number;
   // Compact rows only: a button at the right (e.g. remove bookmark) and
@@ -46,6 +49,35 @@ export default function RecipeCard({ recipe, variant = "feature", index = 0, act
       />
     </div>
   );
+
+  if (variant === "card") {
+    return (
+      <Link
+        href={href}
+        className="flex h-full flex-col overflow-hidden rounded-[20px] border-[1.5px] border-line bg-paper hover:border-sage"
+      >
+        <div className={`flex aspect-[4/3] w-full items-center justify-center overflow-hidden ${tint}`}>
+          <RecipeCoverImage
+            src={recipe.image}
+            alt=""
+            className="h-full w-full object-cover"
+            fallback={<Art className="h-3/4 w-3/4" />}
+          />
+        </div>
+        <div className="flex flex-1 flex-col px-3 pb-3 pt-2.5">
+          <h3 title={recipe.title} className="line-clamp-2 font-display text-[17px] font-bold leading-tight text-ink">
+            {recipe.title}
+          </h3>
+          {minutes && (
+            <p className="mt-auto flex items-center gap-1.5 pt-2 text-[13px] text-ink-soft">
+              <ClockIcon width={16} height={16} aria-hidden="true" />
+              {minutes} min
+            </p>
+          )}
+        </div>
+      </Link>
+    );
+  }
 
   if (variant === "compact") {
     return (

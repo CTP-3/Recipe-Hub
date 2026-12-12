@@ -32,6 +32,7 @@ import {
   inspectVideoUrl,
 } from "../../../../lib/inspect-video";
 import { NEW_RECIPES_RULE, RateLimiter, clientIp } from "../../../../lib/rate-limit";
+import { recipeCoverUrl } from "../../../../lib/recipe-cover-url";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -96,6 +97,7 @@ function sourceResponse(
       ocrCandidates: unknown;
       model: string | null;
       coverImageKey: string | null;
+      updatedAt: Date;
       visibility: string;
     } | null;
   },
@@ -128,13 +130,10 @@ function sourceResponse(
             transcript: source.generatedRecipe.transcript ?? "",
             ocrCandidates: source.generatedRecipe.ocrCandidates ?? [],
             model: source.generatedRecipe.model ?? "",
-            coverImageUrl: source.generatedRecipe.coverImageKey
-              ? `/api/recipes/media/${source.generatedRecipe.id}${
-                  privateCoverNeedsToken
-                    ? `?accessToken=${encodeURIComponent(accessToken)}`
-                    : ""
-                }`
-              : null,
+            coverImageUrl: recipeCoverUrl(
+              source.generatedRecipe,
+              privateCoverNeedsToken ? accessToken : null,
+            ),
             visibility: source.generatedRecipe.visibility.toLowerCase(),
           }
         : null,

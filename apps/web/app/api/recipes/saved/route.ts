@@ -14,6 +14,7 @@ import {
 } from "@project/domain";
 import { baseServings } from "../../../../lib/scale-quantity";
 import { totalMinutes } from "../../../../lib/recipe-minutes";
+import { recipeCoverUrl } from "../../../../lib/recipe-cover-url";
 
 // Builds the standard { error: { code, message } } JSON response.
 function errorResponse(code: string, message: string, status: number) {
@@ -39,7 +40,7 @@ export async function GET() {
         const recipe = saved.generatedRecipe?.recipe ?? saved.recipe;
         const image =
           saved.generatedRecipe?.coverImageKey
-            ? `/api/recipes/media/${saved.generatedRecipe.id}`
+            ? recipeCoverUrl(saved.generatedRecipe)
             : recipe &&
                 typeof recipe === "object" &&
                 !Array.isArray(recipe) &&

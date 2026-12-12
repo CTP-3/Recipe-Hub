@@ -811,13 +811,31 @@ export async function countRecentSubmissions(userId: string, windowMs: number) {
   });
 }
 
+// Longest search text GET /api/recipes/published accepts.
+export const MAX_RECIPE_SEARCH_LENGTH = 80;
+
 // Published recipes for the home page, newest first, `limit` per page.
+// `search` (already trimmed, non-empty) keeps those whose title, creator name
+// or creator username contains it, case-insensitively and literally.
 // nextCursor is the id to pass for the next page, or null at the end.
-export async function listPublishedRecipes(cursor?: string, limit = 12) {
+export async function listPublishedRecipes(cursor?: string, limit = 12, search?: string) {
+  // Prisma's `contains` passes LIKE wildcards through; escape them so "50%"
+  // means the text "50%" (backslash is Postgres's default LIKE escape).
+  const literal = search?.replace(/[\\%_]/g, (char) => `\\${char}`);
+  const contains = literal ? { contains: literal, mode: "insensitive" as const } : null;
   const recipes = await prisma.generatedRecipe.findMany({
     where: {
       visibility: "PUBLIC",
       videoSource: { status: "READY" },
+      ...(contains
+        ? {
+            OR: [
+              { title: contains },
+              { videoSource: { sourceCreatorName: contains } },
+              { videoSource: { sourceCreatorUsername: contains } },
+            ],
+          }
+        : {}),
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: limit + 1,
