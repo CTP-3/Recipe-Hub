@@ -81,16 +81,26 @@ provider call, so it is limited per account.
 - Recipe generation uses the server-only `CLASSROOM_AI_URL` and
   `CLASSROOM_AI_KEY` settings. It requests a strict JSON schema from the
   `summarize` model first, then tries `generate` once if the response is
-  truncated, invalid JSON, or does not validate. Requests allow 4,096 output
-  tokens, an estimate without an amount becomes an unknown quantity, and a unit
-  already stated in the quantity is dropped. The prompt tells the model to
-  list each ingredient once (separate amounts of the same ingredient for
+  invalid JSON, filtered, or does not validate. Requests allow 8,192 output
+  tokens (`RECIPE_MAX_OUTPUT_TOKENS`). The prompt keeps the answer short:
+  `said` holds only the few words that state an amount, `notes` is null unless
+  it explains an estimate or names a part of the recipe and is then one short
+  phrase, each step is one or two short sentences, and there are at most three
+  one-sentence tips. A response cut off by the output limit is retried once on
+  the same model with a compact instruction added (`said` and `notes` null, no
+  tips, one short sentence per step, still every ingredient and step), and
+  every later request stays compact, so no request is ever sent twice
+  unchanged and a recipe costs at most three Classroom AI calls. If a compact
+  response is also cut off, extraction fails with 422 "This video is too long
+  to turn into a recipe." An estimate without an amount becomes an unknown
+  quantity, and a unit already stated in the quantity is dropped. The prompt
+  tells the model to list each ingredient once (separate amounts of the same ingredient for
   different parts of the recipe stay separate rows, with the part in notes),
   and `map_recipe_to_legacy` drops exact repeats — rows whose name (ignoring
   case, extra spaces and trailing punctuation), quantity and unit match an
   earlier row — keeping the first. SDK retries are disabled,
   rate-limit responses stop the fallback, and each attempt logs its model,
-  finish reason, and validation outcome without logging prompt or credential
+  whether it was compact, finish reason, and validation outcome without logging prompt or credential
   contents. The returned recipe preserves ingredient quantity estimates and
   spoken wording while mapping steps and times to the existing page response.
   The worker allows 15 minutes for transcription and generation.
@@ -115,6 +125,8 @@ provider call, so it is limited per account.
 | Completed Panoscribe job has speech and on-screen segments | Speech and OCR are both supplied to recipe generation and stored with the recipe; the page does not display them. |
 | Inspected response has no supported downloadable video | Displays an error without displaying raw provider data. |
 | Automatic link extraction fails after inspection | Displays the error and offers recipe-generation retry. |
+| Classroom AI answer is cut off by the output limit | Retried once on the same model with the compact instruction; a valid compact answer becomes the recipe. |
+| Compact answer is also cut off | Extraction fails with 422 "This video is too long to turn into a recipe."; the job shows that message. |
 | Local development starts with `pnpm dev` and Panoscribe on port 9000 | The Python extraction API uses Panoscribe through its host URL. |
 | URL on an unsupported host | Returns 400 without making an upstream request. |
 | Missing RapidAPI key | Returns a configuration error without making an upstream request. |
@@ -138,6 +150,12 @@ provider call, so it is limited per account.
   fails with a message naming the 250 MB limit; direct uploads over 25 MB
   remain rejected.
 - Submit a URL from an unsupported host and confirm the route returns 400.
+- The truncation tests in `services/recipe-extraction/test_main.py` cover the
+  compact retry, the too-long 422, and that no request repeats unchanged. On
+  a running stack, set `RECIPE_MAX_OUTPUT_TOKENS=64` for the extraction
+  service, submit a video, and confirm the log shows `compact=True` on the
+  second attempt and the job fails with "This video is too long to turn into
+  a recipe."
 
 ## Constraints & decisions
 - The route returns the provider's JSON result rather than assuming a response
@@ -146,6 +164,10 @@ provider call, so it is limited per account.
   and does not follow redirects, limiting server-side downloads to provider
   media URLs. It writes media to disk in bounded chunks and enforces a 250 MB
   maximum; direct uploads retain their separate 25 MB limit.
+- On truncation the retry changes the request (compact instruction) rather
+  than the model or the budget: the same budget on another model is cut off
+  the same way, and the endpoint's maximum output is not documented, so the
+  budget is a setting rather than a guess raised at runtime.
 - Panoscribe is an HTTP job service; the extraction API does not import a local
   transcription package or start a transcription subprocess.
 - Classroom AI is called through its OpenAI-compatible API; model selection

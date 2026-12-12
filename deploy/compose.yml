@@ -158,6 +158,7 @@ services:
       SHARED_DIR: /shared
       PANOSCRIBE_SHARED_DIR: /shared
       MAX_VIDEO_SECONDS: ${MAX_VIDEO_SECONDS:-600}
+      RECIPE_MAX_OUTPUT_TOKENS: ${RECIPE_MAX_OUTPUT_TOKENS:-8192}
       CORS_ALLOWED_ORIGINS: ${EXTRACTION_CORS_ALLOWED_ORIGINS:-}
     volumes:
       - shared-videos:/shared
