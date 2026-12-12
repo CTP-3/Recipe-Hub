@@ -22,7 +22,12 @@ they want in their own cookbooks and shopping lists.
   recipes, recipe details, the admin controls (Unpublish, Change cover
   image, Edit recipe).
 - `apps/web/app/api/admin/recipes/[id]/` — admin routes: `unpublish`
-  (POST), `cover` (POST), and the recipe itself (PUT, edit).
+  (POST), `cover` (POST), `regenerate` (POST to start, GET for progress),
+  and the recipe itself (PUT, edit).
+- `apps/web/components/admin/RegenerateRecipeButton.tsx` — the admin
+  Regenerate from video control.
+- `apps/worker/src/index.ts` — runs regenerations through the same
+  `recipe.extraction` job as new recipes.
 - `apps/web/app/recipe/[id]/edit/page.tsx`,
   `apps/web/components/admin/RecipeEditForm.tsx`,
   `apps/web/components/admin/ChangeCoverButton.tsx` — the admin edit page
@@ -147,6 +152,15 @@ they want in their own cookbooks and shopping lists.
   contributor and users who saved it, and a later submission of the same video returns it
   as already made rather than reprocessing or republishing it. Non-admins
   get 404 from the admin route.
+- **Admins can open any recipe.** `/recipe/:id` checks the session's admin
+  status on the server; an admin can open a recipe of any visibility, and an
+  unpublished one shows a note above the admin controls: "Unpublished — not
+  on Explore. Only admins, its contributor and people who saved it can open
+  it." Everyone else keeps the existing rule (published, or contributed, or
+  saved; otherwise the not-found page). When an admin submits the link of an
+  unpublished recipe on Create, the `available: false` answer also carries
+  `adminRecipeId`, and the screen adds an **Open recipe (admin)** link to
+  `/recipe/:id`; for anyone else the answer is unchanged and carries no id.
 - **Admin: change cover image.** `POST /api/admin/recipes/:id/cover` takes
   multipart form data with one `image` file. Checks, in order: not an admin
   → 404 (whatever the body); no such recipe (any visibility) → 404; no
@@ -220,11 +234,64 @@ they want in their own cookbooks and shopping lists.
 - Edited recipes render through the same page, servings scaler, nutrition
   estimate, Add to list and bookmarks as extracted ones; bookmarks point at
   the shared recipe and show the edit.
+- **Admin: regenerate from video.** An admin sees **Regenerate from video**
+  in the admin controls of any recipe page. It asks inline "Replace this
+  recipe with a new version from the video?" with **Replace** and
+  **Cancel**. Replace calls `POST /api/admin/recipes/:id/regenerate`:
+  - Not an admin → 404 (before anything else); no such recipe → 404.
+  - A regeneration already queued or running for this recipe → 409
+    `CONFLICT` "This recipe is already being regenerated."
+  - A recipe made from an uploaded video → 422 `VIDEO_UNAVAILABLE` "This
+    recipe was made from an uploaded video, which is not kept, so it can't
+    be regenerated." (uploaded videos are deleted after processing).
+  - Otherwise the route looks the stored link up with the video provider
+    again (a fresh download URL and description, exactly as Create does),
+    counts that lookup toward the admin's `RATE_LIMIT_INSPECTIONS` (over it:
+    429 `RATE_LIMITED`), sets the recipe's video source back to `QUEUED`
+    with no error, and enqueues the same `recipe.extraction` job new recipes
+    use; 202 `{ status: "queued" }`. A provider failure answers with the
+    provider's error, as on Create, and leaves the recipe and its source
+    unchanged.
+  - The worker runs the job like any other: same queue, one job at a time,
+    the same extraction service and its retries. On a valid result it
+    replaces the recipe's content in one transaction — the `recipe` JSON
+    (title, description, times, servings, ingredients and steps with
+    sections, tips), the title column, transcript, OCR and model — sets it
+    `PUBLIC` (so an unpublished recipe is published again), moves
+    `updatedAt`, gives every bookmark of the recipe the new title, and marks
+    the source `READY`. The recipe id, its bookmarks, cookbooks, shopping
+    lists, shared links and cover image are kept; the new cover frame is
+    not used (an admin changes the cover with Change cover image).
+    Nutrition is computed from the new ingredients when the page is opened;
+    nothing else is stored for it.
+  - If extraction fails, finds no recipe (fewer than `RECIPE_MINIMUMS`), is
+    interrupted, or goes stale, the recipe is left exactly as it was
+    (content, visibility, `updatedAt`) and its source returns to `READY`
+    with the failure message kept for the admin in `outcomeDetails`
+    (`{ regenerationError }`; `outcome` and `errorMessage` stay empty, so
+    users polling the job see no error). A video source that has a
+    recipe is never marked `FAILED` or `not_a_recipe`, and its recipe is
+    never deleted by a regeneration.
+  - `GET /api/admin/recipes/:id/regenerate` (admin only, else 404) answers
+    `{ status, message }`: `queued` or `processing` while it runs, `failed`
+    with the stored message after a failure, `idle` otherwise. The control
+    shows "Queued…" then "Regenerating from the video… This can take a few
+    minutes." (polling every 3 s, announced politely to screen readers),
+    then either "Done. This is the new version." and refreshes the page, or
+    the failure message with "The recipe was not changed." and a **Try
+    again** button. Opening the page while a regeneration runs shows its
+    progress.
+  - While a regeneration runs the current recipe stays on Explore and can
+    be saved; a user submitting the same link gets it as already made (or
+    "isn't available" if unpublished); nobody is attached to the admin's
+    job, and the original requester cannot cancel it. Explore and saving
+    therefore do not check the video source's status: a recipe row exists
+    only once a recipe was made.
 - **What a user can do with a recipe.** Whoever submitted it, the only
   actions are **Save to cookbook** and **Add to list**. Saving creates the
-  user's own bookmark and never changes the shared recipe. There is no
-  regenerate feature: no button, no endpoint, no queue message. Only admins
-  can change a recipe's content or cover.
+  user's own bookmark and never changes the shared recipe. Users cannot
+  regenerate a recipe. Only admins can change a recipe's content or cover,
+  or regenerate it.
 - A generated recipe is stored once and can be bookmarked by multiple users.
   Bookmark writes are authenticated, owner-scoped, and idempotent. Removing a
   bookmark does not delete the generated recipe.
@@ -233,7 +300,8 @@ they want in their own cookbooks and shopping lists.
   recipes, and unpublished ones the user neither contributed nor saved,
   return 404. Job status (`GET /api/recipes/jobs/:id`) is shared by everyone
   polling the same video; it carries the recipe only while the user may
-  read it, else `available: false`.
+  read it, else `available: false` (plus `adminRecipeId` for an admin; see
+  "Admins can open any recipe").
 - **Not a recipe.** A result with fewer ingredients or steps than
   `RECIPE_MINIMUMS` (one of each) is not a recipe. The worker ends the
   job as failed with outcome `not_a_recipe` and the counts found (plus
@@ -299,7 +367,18 @@ they want in their own cookbooks and shopping lists.
 | A non-admin sends a valid edit | 404; nothing saved. |
 | A non-admin opens `/recipe/:id/edit` | 404 page. |
 | 21st new recipe from one account in 24 h | 429 `RATE_LIMITED`. |
-| `POST /api/recipes/jobs/:id/regenerate` | 404 (route removed). |
+| `POST /api/recipes/jobs/:id/regenerate` | 404 (route removed; users cannot regenerate). |
+| Non-admin `POST` or `GET /api/admin/recipes/:id/regenerate` | 404; nothing queued, no provider call. |
+| Admin regenerates a dough-only recipe from a multi-part video | 202; once the job finishes the same id shows Dough, Filling and Icing; bookmarks show the new title. |
+| Admin regenerates an unpublished recipe; extraction succeeds | Recipe is `PUBLIC` again and back on Explore, same id. |
+| Regeneration fails ("This video is too long to turn into a recipe.") | Recipe unchanged (content, visibility, `updatedAt`); the control shows the message and "The recipe was not changed." |
+| Regeneration finds no recipe | Recipe unchanged; source stays `READY`, never `not_a_recipe`. |
+| Admin presses Regenerate twice | Second request 409 `CONFLICT`; one job runs. |
+| Recipe made from an uploaded video | 422 `VIDEO_UNAVAILABLE`; nothing queued. |
+| Admin's 21st provider lookup in 24 h (inspections + regenerations) | 429 `RATE_LIMITED`; nothing queued. |
+| Admin opens an unpublished recipe it neither made nor saved | Page renders with the "Unpublished" note and admin controls. |
+| Non-admin opens that unpublished recipe | Not-found page, as before. |
+| Admin pastes the link of an unpublished recipe on Create | "This recipe isn't available…" plus **Open recipe (admin)**. |
 | Cover extraction or blob storage is unavailable | Keep the recipe and display a compact cover-unavailable message. |
 | Extraction finds 0 steps | Job status `not_a_recipe` with counts; no recipe stored. |
 | Save a non-recipe | 422 `NOT_A_RECIPE`; nothing written. |
@@ -350,7 +429,18 @@ they want in their own cookbooks and shopping lists.
   add and remove a tip, save, and check the scaler and nutrition card.
   Keyboard only, complete an edit. As a non-admin, `curl -X PUT` the edit
   route and open `/recipe/:id/edit`: both 404.
-- `grep -ri regenerate apps packages` finds nothing.
+- Users have no regenerate route: `rg -n regenerate apps/web/app` finds
+  only `api/admin/recipes/[id]/regenerate`.
+- `tests/admin-regenerate.test.ts` covers non-admin 404 (POST and GET), the
+  content replaced with the id, bookmarks and their titles kept, an
+  unpublished recipe published again, a failed or not-a-recipe extraction
+  leaving the recipe unchanged, the 409, the upload 422 and the admin page
+  read of an unpublished recipe.
+- As an admin with `pnpm dev`: regenerate a published recipe and watch the
+  control go Queued → Regenerating → Done with the page refreshed; unpublish
+  a recipe, paste its link on Create, follow **Open recipe (admin)**,
+  regenerate it and see it back on Explore. As a non-admin, `curl` the
+  regenerate route (404) and open the unpublished recipe (404 page).
 - Manually submit a public TikTok link, observe progress, see the recipe on
   Explore, then submit its short link from another account and see "We
   already have this recipe". Confirm no secrets are present in client
@@ -374,6 +464,19 @@ they want in their own cookbooks and shopping lists.
   migration and no admin UI to secure.
 - Admin routes answer 404, never 403, to everyone else, and authorize only
   from the session email; the recipe id in the URL only picks the recipe.
+- Regeneration reuses the video source row and the `recipe.extraction`
+  job rather than a separate pipeline: the worker, queue lease, heartbeat,
+  stale sweep, retries and failure messages all apply unchanged, and no
+  migration is needed. What marks a regeneration is that the source already
+  has a recipe; that is why such a source returns to `READY` on failure
+  instead of `FAILED`, and why a later submission of its link is always
+  "already made".
+- Regeneration does not count toward `RATE_LIMIT_NEW_RECIPES`: it makes no
+  new recipe or source. Its paid provider lookup counts toward the admin's
+  `RATE_LIMIT_INSPECTIONS`, the route is under the per-IP extraction limit
+  like `POST /api/recipes/jobs`, and the extraction service's own
+  per-minute limit applies to the worker as always. It costs what a new
+  recipe costs: one provider lookup and up to three Classroom AI calls.
 - Edits overwrite the shared recipe in place with no revision history: the
   schema has no history table, so there is no event to write. The recipe
   update and the bookmark-title update are one transaction. Undoing an edit
@@ -391,7 +494,9 @@ they want in their own cookbooks and shopping lists.
 
 ## Out of scope
 - AI-generated images, editing by non-admins, editing a user's own saved
-  copy, regenerating a recipe, social comments, and collaborative cookbooks
-  are not part of this behavior.
+  copy, regenerating by non-admins, regenerating recipes made from uploaded
+  videos, keeping earlier versions of a regenerated recipe, an admin list of
+  unpublished recipes, social comments, and collaborative cookbooks are not
+  part of this behavior.
 - Authentication changes are covered by [auth.md](../auth.md); storage
   contracts are covered by [storage.md](../storage.md).

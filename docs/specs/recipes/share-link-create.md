@@ -89,7 +89,8 @@ having to keep the tab open while transcription runs.
   Otherwise (guests, whose recipe is reachable only with the access token a
   page visit cannot send) the recipe shows right there (layout in
   [cookbook.md](cookbook.md)) with **Save to cookbook** and **Add to list**
-  — the only actions; there is no publish or regenerate control. Saving
+  — the only actions; there is no publish or regenerate control (admins
+  regenerate from the recipe page; see [video-recipes.md](video-recipes.md)). Saving
   while signed out goes through Google sign-in and returns to
   `/create?resumeSave=1`, which restores the recipe. A submission that
   joined someone else's in-progress job shows the same processing screen.

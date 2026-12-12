@@ -52,6 +52,11 @@ export {
   markVideoSourceProcessing,
   normalizeVideoUrl,
   unpublishGeneratedRecipe,
+  getGeneratedRecipeForAdmin,
+  getRegenerationSource,
+  getRegenerationStatus,
+  queueRecipeRegeneration,
+  failRecipeRegeneration,
   countRecentSubmissions,
   findKnownVideoSource,
   saveGeneratedRecipeForUser,
@@ -59,6 +64,7 @@ export {
   updateVideoSourceAttribution,
 } from "./video-recipes";
 export type {
+  RegenerationStatus,
   GeneratedRecipeExtraction,
   NormalizedVideoSource,
   VideoSourceAttribution,

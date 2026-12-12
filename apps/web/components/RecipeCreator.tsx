@@ -99,7 +99,14 @@ export default function RecipeCreator({ sharedLink = null, shareHadNoLink = fals
         }
         // Someone already made this video into a recipe: nothing to wait for.
         if (value.kind === "already_made") {
-          const recipeId = isRecord(value.recipe) && typeof value.recipe.id === "string" ? value.recipe.id : "unavailable";
+          // An admin is told the id of an unpublished recipe (the page checks
+          // admin again); everyone else sees "unavailable".
+          const recipeId =
+            isRecord(value.recipe) && typeof value.recipe.id === "string"
+              ? value.recipe.id
+              : typeof value.adminRecipeId === "string"
+                ? value.adminRecipeId
+                : "unavailable";
           router.push(`/create/already/${encodeURIComponent(recipeId)}`);
           return;
         }

@@ -26,7 +26,9 @@ provider call, so it is limited per account.
   `RATE_LIMIT_INSPECTIONS` (default 20) per account per 24 hours, kept in
   the web process's memory (a restart starts the count again). Over it:
   429 `RATE_LIMITED` with `Retry-After`. Requests rejected earlier (bad JSON,
-  unsupported URL) do not count. The per-IP extraction limit in
+  unsupported URL) do not count. An admin's **Regenerate from video** makes
+  the same provider lookup and counts toward the same cap (see
+  [video-recipes.md](../recipes/video-recipes.md)). The per-IP extraction limit in
   [deploy.md](../deploy.md) applies as well.
 - Only HTTPS links on supported YouTube, TikTok, and Instagram hostnames are
   accepted. Unknown hosts, credentials in the URL, malformed links, and

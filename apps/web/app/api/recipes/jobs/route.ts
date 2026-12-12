@@ -6,13 +6,14 @@
 // New videos count toward RATE_LIMIT_NEW_RECIPES per account (or guest IP)
 // per 24 hours. Signed-out visitors get an access token to poll with.
 
-import { currentUserId } from "@project/auth";
+import { auth, currentUserId } from "@project/auth";
 import {
   countRecentSubmissions,
   createOrReuseVideoSource,
   findKnownVideoSource,
   getGeneratedRecipeForUser,
   createVideoAccessToken,
+  isAdmin,
   failVideoSource,
   hashUploadedVideo,
   normalizeVideoUrl,
@@ -161,13 +162,25 @@ function redirectAttribution(
 
 // The answer for a video that needs no new work. An already-made recipe that
 // was unpublished, and that this user has not saved or contributed, is
-// reported as unavailable without its contents.
+// reported as unavailable without its contents; an admin's answer also
+// carries `adminRecipeId` so Create can link to the recipe page (which checks
+// admin again). Everyone else's answer is unchanged and carries no id.
 async function knownResponse(result: VideoSubmission, accessToken: string, userId: string | null) {
   const { source, kind } = result;
   if (kind === "already_made" && source.generatedRecipe?.visibility === "PRIVATE") {
     const readable = await getGeneratedRecipeForUser(source.generatedRecipe.id, userId, accessToken);
     if (!readable) {
-      return Response.json({ sourceId: source.id, kind, status: "ready", queued: false, accessToken, available: false, recipe: null });
+      const admin = userId !== null && isAdmin((await auth())?.user?.email);
+      return Response.json({
+        sourceId: source.id,
+        kind,
+        status: "ready",
+        queued: false,
+        accessToken,
+        available: false,
+        recipe: null,
+        ...(admin ? { adminRecipeId: source.generatedRecipe.id } : {}),
+      });
     }
   }
   return sourceResponse(source, accessToken, kind === "in_progress", userId, kind);

@@ -73,7 +73,8 @@ extraction pipeline.
   (30 MB at the proxy), at most `MAX_VIDEO_SECONDS` (600) long by ffprobe;
   a file ffprobe cannot read is refused (415).
 - **Rate limits**, per client IP: web — starting an extraction
-  (`POST /api/recipes/jobs`) and
+  (`POST /api/recipes/jobs`, and an admin's
+  `POST /api/admin/recipes/:id/regenerate`) and
   inspecting a link (`/api/media/inspect`, a paid provider call) 10 per
   10 minutes, signing in (`/api/auth/signin*`, `/api/auth/callback*`) 30
   per 10 minutes (`RATE_LIMIT_SIGNIN`), every other API call 300 per

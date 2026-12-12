@@ -6,13 +6,10 @@
 
 import { currentUserId } from "@project/auth";
 import { inspectVideoUrl } from "../../../../lib/inspect-video";
-import { INSPECTIONS_RULE, RateLimiter } from "../../../../lib/rate-limit";
+import { INSPECTIONS_RULE, accountInspections as inspections } from "../../../../lib/rate-limit";
 import { normalizeVideoUrl } from "@project/domain";
 
 export const dynamic = "force-dynamic";
-
-// Per-account counters (keyed by user id, not IP).
-const inspections = new RateLimiter();
 
 // Builds the standard { error: { code, message } } JSON response.
 function errorResponse(code: string, message: string, status: number) {
