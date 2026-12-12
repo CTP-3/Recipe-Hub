@@ -54,7 +54,14 @@ into. A recipe page has to be quick to read in the kitchen.
   the video is never re-hosted); "Ingredients" with the servings stepper;
   one card of ingredient rows;
   **Steps**, always shown in full like the ingredients: the oven
-  temperature (when known) and one card of numbered step rows; tips; the
+  temperature (when known) and one card of numbered step rows. A recipe with
+  sections (see [video-recipes.md](video-recipes.md)) shows a small heading
+  (an `h3` in Fraunces) for each section above its ingredient rows and again
+  above its steps, in the order the sections first appear; rows without a
+  section come first, under no heading. Step numbers restart at 1 in each
+  section (Dough 1–6, Filling 1–3); rows without a section are numbered
+  among themselves; a recipe without sections shows no section headings.
+  Then tips; the
   collapsed **View macro estimations** section when an estimate exists (see
   [nutrition-lookup.md](nutrition-lookup.md)); for an admin only,
   **Unpublish from Explore**, **Change cover image** and **Edit recipe**
@@ -68,7 +75,8 @@ into. A recipe page has to be quick to read in the kitchen.
   placeholder; the app never invents quantities. A model-estimated
   amount is prefixed "about". A unit already inside the amount ("350ml" with
   unit "ml") is not repeated.
-- Repeated ingredients show once: rows with the same name (ignoring case,
+- Repeated ingredients show once: rows in the same section (or both in no
+  section) with the same name (ignoring case,
   extra spaces and trailing punctuation), the same amount and the same unit
   collapse to the first one, in the list, in the nutrition inputs and in
   Add to list. The same name with a different amount stays as its own row.
@@ -116,7 +124,9 @@ into. A recipe page has to be quick to read in the kitchen.
 ## Verify
 - `pnpm test` (includes `tests/scale-quantity.test.ts`,
   `tests/saved-recipe-route.test.ts`, `tests/cookbooks.test.ts`,
-  `tests/dedupe-ingredients.test.tsx`),
+  `tests/dedupe-ingredients.test.tsx`; sections, per-section numbering,
+  scaling, nutrition inputs and shopping rows across sections:
+  `tests/recipe-sections.test.tsx`),
   `pnpm typecheck`, `pnpm build`.
 - Signed in: save a recipe, pick a cookbook in the chooser, see it under
   Recipes and in that cookbook, use the stepper, remove it.
@@ -132,9 +142,10 @@ into. A recipe page has to be quick to read in the kitchen.
   [video-recipes.md](video-recipes.md)); there is no publish control.
 - Scaling and de-duplication are display-only; stored recipes are never
   changed by them. Only an admin edit changes a stored recipe.
-- De-duplication drops only exact repeats (same name, amount and unit), so
-  an ingredient used twice in different amounts is never merged into a
-  guessed total.
+- De-duplication drops only exact repeats (same section, name, amount and
+  unit), so an ingredient used twice in different amounts, or in two
+  sections, is never merged into a guessed total.
+- The servings stepper scales every ingredient row in every section.
 
 ## Out of scope
 - Cookbooks, the new-cookbook sheet and the book view:

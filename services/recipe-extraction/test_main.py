@@ -4,6 +4,7 @@ all mocked, so no services are needed. Run from the repo root:
 """
 
 import json
+import os
 import logging
 import base64
 import tempfile
@@ -23,7 +24,10 @@ def valid_recipe():
         "servings": 4,
         "prep_minutes": 10,
         "cook_minutes": 20,
-        "ingredients": [
+        "sections": [
+            {
+                "name": None,
+                "ingredients": [
             {
                 "item": "salmon",
                 "quantity": 4,
@@ -40,9 +44,55 @@ def valid_recipe():
                 "said": "some paprika",
                 "notes": "Estimated from the vague amount stated.",
             },
+                ],
+                "steps": ["Season the salmon.", "Bake until cooked through."],
+            }
         ],
-        "steps": ["Season the salmon.", "Bake until cooked through."],
         "tips": ["Check the salmon for doneness."],
+    }
+
+
+def ingredient(item, quantity, unit):
+    return {"item": item, "quantity": quantity, "unit": unit,
+            "estimated": False, "said": None, "notes": None}
+
+
+def cinnamon_rolls():
+    """A three-component recipe, as the model returns it."""
+    return {
+        "title": "Cinnamon Rolls",
+        "servings": 12,
+        "prep_minutes": 30,
+        "cook_minutes": 25,
+        "sections": [
+            {
+                "name": "Dough",
+                "ingredients": [
+                    ingredient("flour", "4", "cups"),
+                    ingredient("butter", "1/2", "cup"),
+                    ingredient("milk", "1", "cup"),
+                ],
+                "steps": ["Mix the dough.", "Let it rise for an hour."],
+            },
+            {
+                "name": "Filling",
+                "ingredients": [
+                    ingredient("butter", "1/2", "cup"),
+                    ingredient("brown sugar", "1", "cup"),
+                    ingredient("cinnamon", "2", "tbsp"),
+                ],
+                "steps": ["Spread the butter.", "Sprinkle sugar and cinnamon.", "Roll up and cut."],
+            },
+            {
+                "name": "Icing",
+                "ingredients": [
+                    ingredient("cream cheese", "4", "oz"),
+                    ingredient("powdered sugar", "1", "cup"),
+                ],
+                "steps": ["Beat until smooth and spread on the warm rolls."],
+            },
+        ],
+        "tips": [],
     }
 
 
@@ -259,11 +309,12 @@ class RecipeExtractionTests(unittest.TestCase):
                 "servings",
                 "prep_minutes",
                 "cook_minutes",
-                "ingredients",
-                "steps",
+                "sections",
                 "tips",
             },
         )
+        section = schema["schema"]["properties"]["sections"]["items"]
+        self.assertEqual(set(section["required"]), {"name", "ingredients", "steps"})
 
     def test_invalid_summarize_json_falls_back_to_generate(self):
         client = Mock()
@@ -413,18 +464,18 @@ class RecipeExtractionTests(unittest.TestCase):
 
     def test_estimated_ingredient_without_optional_note_is_valid(self):
         recipe = valid_recipe()
-        recipe["ingredients"][1]["notes"] = None
+        recipe["sections"][0]["ingredients"][1]["notes"] = None
 
         validated, reason = main.validate_recipe(recipe)
 
         self.assertEqual(reason, "valid")
-        self.assertEqual(validated["ingredients"][1]["quantity"], 1)
-        self.assertTrue(validated["ingredients"][1]["estimated"])
-        self.assertIsNone(validated["ingredients"][1]["notes"])
+        self.assertEqual(validated["sections"][0]["ingredients"][1]["quantity"], 1)
+        self.assertTrue(validated["sections"][0]["ingredients"][1]["estimated"])
+        self.assertIsNone(validated["sections"][0]["ingredients"][1]["notes"])
 
     def test_estimated_ingredient_without_usable_quantity_is_rejected(self):
         recipe = valid_recipe()
-        recipe["ingredients"][1]["quantity"] = "  "
+        recipe["sections"][0]["ingredients"][1]["quantity"] = "  "
 
         validated, reason = main.validate_recipe(recipe)
 
@@ -433,14 +484,14 @@ class RecipeExtractionTests(unittest.TestCase):
 
     def test_estimate_without_an_amount_becomes_an_unknown_quantity(self):
         recipe = valid_recipe()
-        recipe["ingredients"][1]["quantity"] = None
-        recipe["ingredients"][1]["estimated"] = True
+        recipe["sections"][0]["ingredients"][1]["quantity"] = None
+        recipe["sections"][0]["ingredients"][1]["estimated"] = True
 
         validated, reason = main.validate_recipe(recipe)
 
         self.assertEqual(reason, "valid")
-        self.assertIsNone(validated["ingredients"][1]["quantity"])
-        self.assertFalse(validated["ingredients"][1]["estimated"])
+        self.assertIsNone(validated["sections"][0]["ingredients"][1]["quantity"])
+        self.assertFalse(validated["sections"][0]["ingredients"][1]["estimated"])
 
     def test_unit_already_in_the_quantity_is_not_repeated(self):
         self.assertIsNone(main.unit_without_repeat("2 lbs", "lbs"))
@@ -454,7 +505,7 @@ class RecipeExtractionTests(unittest.TestCase):
             return {"item": item, "quantity": quantity, "unit": unit,
                     "estimated": False, "said": said, "notes": None}
 
-        recipe["ingredients"] = [
+        recipe["sections"][0]["ingredients"] = [
             row("Garlic", "2", "cloves", said="two cloves"),
             row("garlic  ,", 2, "Cloves"),
             row("Butter", "1", "tbsp"),
@@ -473,12 +524,122 @@ class RecipeExtractionTests(unittest.TestCase):
         )
         self.assertEqual(mapped["ingredients"][0]["said"], "two cloves")
 
+    def test_multi_component_recipe_keeps_every_section(self):
+        client = Mock()
+        client.chat.completions.create.return_value = completion(
+            json.dumps(cinnamon_rolls())
+        )
+
+        _, recipe, _ = main.generate_structured_recipe(client, "evidence")
+        mapped = main.map_recipe_to_legacy(recipe)
+
+        self.assertEqual(
+            [(row.get("section"), row["name"]) for row in mapped["ingredients"]],
+            [
+                ("Dough", "flour"), ("Dough", "butter"), ("Dough", "milk"),
+                ("Filling", "butter"), ("Filling", "brown sugar"),
+                ("Filling", "cinnamon"),
+                ("Icing", "cream cheese"), ("Icing", "powdered sugar"),
+            ],
+        )
+        self.assertEqual(
+            [(step["section"], step["step"]) for step in mapped["instructions"]],
+            [("Dough", 1), ("Dough", 2), ("Filling", 1), ("Filling", 2),
+             ("Filling", 3), ("Icing", 1)],
+        )
+        self.assertEqual(len(mapped["steps"]), 6)
+
+    def test_single_section_recipe_is_stored_without_section_names(self):
+        recipe = valid_recipe()
+        recipe["sections"][0]["name"] = "Cajun Salmon"
+
+        mapped = main.map_recipe_to_legacy(recipe)
+
+        self.assertTrue(all("section" not in row for row in mapped["ingredients"]))
+        self.assertEqual(
+            mapped["instructions"],
+            [{"step": 1, "instruction": "Season the salmon."},
+             {"step": 2, "instruction": "Bake until cooked through."}],
+        )
+
+    def test_repeats_are_dropped_within_a_section_but_not_across(self):
+        recipe = cinnamon_rolls()
+        recipe["sections"][1]["ingredients"].append(ingredient("Butter.", "1/2", "cup"))
+
+        mapped = main.map_recipe_to_legacy(recipe)
+
+        butter = [row.get("section") for row in mapped["ingredients"] if row["name"].lower().startswith("butter")]
+        self.assertEqual(butter, ["Dough", "Filling"])
+
+    def test_recipe_without_sections_or_with_bad_section_is_rejected(self):
+        for change in (
+            lambda r: r.update(sections=[]),
+            lambda r: r["sections"][0].pop("name"),
+            lambda r: r["sections"][0].update(name=3),
+            lambda r: r["sections"][1].update(steps=[" "]),
+        ):
+            with self.subTest(change=change):
+                recipe = cinnamon_rolls()
+                change(recipe)
+                self.assertEqual(main.validate_recipe(recipe), (None, "invalid_schema"))
+
+    def test_blank_section_name_becomes_none_and_long_ones_are_cut(self):
+        recipe = cinnamon_rolls()
+        recipe["sections"][0]["name"] = "  "
+        recipe["sections"][1]["name"] = "F" * 300
+
+        validated, _ = main.validate_recipe(recipe)
+
+        self.assertIsNone(validated["sections"][0]["name"])
+        self.assertEqual(len(validated["sections"][1]["name"]), 100)
+
+    def test_prompt_asks_for_every_component_as_a_section(self):
+        self.assertIn("Return every component the video makes as its own section", main.PROMPT)
+        self.assertIn("List each ingredient once within a section", main.PROMPT)
+
+    def test_ocr_under_the_cap_is_kept_whole(self):
+        candidates = [{"time": t, "text": f"line {t}"} for t in range(50)]
+
+        lines = main.sample_ocr_lines(candidates)
+
+        self.assertEqual(len(lines), 50)
+        self.assertEqual(lines[-1], "49s: line 49")
+
+    def test_ocr_over_the_cap_is_spread_across_the_whole_video(self):
+        candidates = [{"time": t, "text": "x" * 200} for t in range(300)]
+
+        lines = main.sample_ocr_lines(candidates)
+
+        self.assertLessEqual(sum(len(line) + 1 for line in lines), 12_000)
+        self.assertGreater(len(lines), 40)
+        times = [int(line.split("s:")[0]) for line in lines]
+        self.assertEqual(times, sorted(times))
+        self.assertEqual(times[0], 0)
+        self.assertEqual(times[-1], 299)
+
+    def test_extraction_sends_late_on_screen_text_to_the_model(self):
+        candidates = [{"time": t, "text": f"dough line {t}"} for t in range(60)]
+        candidates.append({"time": 90, "text": "ICING: cream cheese, powdered sugar"})
+        client = Mock()
+        client.chat.completions.create.return_value = completion(
+            json.dumps(cinnamon_rolls())
+        )
+        with patch.object(main, "transcribe_with_panoscribe", return_value={
+            "provider": "panoscribe", "transcript": "", "ocr_candidates": candidates,
+        }), patch.object(main, "OpenAI", return_value=client), patch.object(
+            main, "extract_cover_frame", return_value=None
+        ), patch.dict(os.environ, {"CLASSROOM_AI_URL": "http://ai", "CLASSROOM_AI_KEY": "k"}):
+            main.extract_recipe(main.SHARED_DIR / "video.mp4")
+
+        evidence = client.chat.completions.create.call_args.kwargs["messages"][1]["content"]
+        self.assertIn("ICING: cream cheese, powdered sugar", evidence)
+
     def test_prompt_asks_for_each_ingredient_once(self):
         self.assertIn("List each ingredient once", main.PROMPT)
 
     def test_blank_explicit_quantity_is_rejected(self):
         recipe = valid_recipe()
-        recipe["ingredients"][0]["quantity"] = " "
+        recipe["sections"][0]["ingredients"][0]["quantity"] = " "
 
         validated, reason = main.validate_recipe(recipe)
 
@@ -535,7 +696,7 @@ class RecipeExtractionTests(unittest.TestCase):
         self.assertEqual(result["recipe"]["ingredients"][1]["quantity"], 1)
         self.assertEqual(
             result["recipe"]["ingredients"][1]["notes"],
-            valid_recipe()["ingredients"][1]["notes"],
+            valid_recipe()["sections"][0]["ingredients"][1]["notes"],
         )
         self.assertEqual(result["recipe"]["tips"], valid_recipe()["tips"])
         self.assertNotIn(

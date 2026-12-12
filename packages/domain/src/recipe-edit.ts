@@ -38,6 +38,9 @@ const optionalText = (max: number) =>
     .transform((value) => (value === null || value.trim() === "" ? null : value.trim()));
 const requiredText = (max: number) => z.string().trim().min(1).max(max);
 const wholeMinutes = z.number().int().nonnegative().nullable();
+// The part of a multi-part recipe a row belongs to ("Filling"); blank or
+// missing means none.
+const sectionText = optionalText(100).optional();
 
 // One ingredient row as the edit form sends it. `estimated`, `said` and
 // `notes` are the extraction's own fields, passed back unchanged (or cleared
@@ -51,9 +54,16 @@ const editIngredientSchema = z
     estimated: z.boolean().optional(),
     said: z.string().max(10_000).nullable().optional(),
     notes: z.string().max(10_000).nullable().optional(),
+    section: sectionText,
   })
   .strict()
   .refine((row) => !row.estimated || row.quantity !== null, { path: ["estimated"] });
+
+// One step: its text, or { text, section } in a multi-part recipe.
+const editStepSchema = z.union([
+  requiredText(10_000),
+  z.object({ text: requiredText(10_000), section: sectionText }).strict(),
+]);
 
 // The body of PUT /api/admin/recipes/:id. Unknown fields are refused.
 export const recipeEditSchema = z
@@ -64,18 +74,37 @@ export const recipeEditSchema = z
     cookMinutes: wholeMinutes,
     servings: z.number().int().positive().nullable(),
     ingredients: z.array(editIngredientSchema).max(500),
-    steps: z.array(requiredText(10_000)).max(500),
+    steps: z.array(editStepSchema).max(500),
     tips: z.array(requiredText(5_000)).max(200),
   })
   .strict();
 
 export type RecipeEdit = z.infer<typeof recipeEditSchema>;
 
+// The section name a raw row carries, trimmed; null for none.
+function rawSection(row: unknown): string | null {
+  if (!row || typeof row !== "object") return null;
+  const section = (row as { section?: unknown }).section;
+  return typeof section === "string" && section.trim() ? section.trim() : null;
+}
+
+// How a row is named in messages, as the recipe page numbers it: "Step 3" in
+// a recipe without sections, "Filling, step 2" in a section (numbered from 1
+// within it).
+function rowLabel(rows: unknown, index: number, noun: "ingredient" | "step"): string {
+  const list = Array.isArray(rows) ? rows : [];
+  const section = rawSection(list[index]);
+  const number = list.slice(0, index).filter((row) => rawSection(row) === section).length + 1;
+  return section ? `${section}, ${noun} ${number}` : `${noun[0].toUpperCase()}${noun.slice(1)} ${number}`;
+}
+
 // A readable message for the first problem in an invalid edit.
-function editMessage(issue: z.ZodIssue): string {
+function editMessage(issue: z.ZodIssue, body: unknown): string {
   const [field, index, part] = issue.path;
-  const n = typeof index === "number" ? index + 1 : 0;
   const tooLong = issue.code === "too_big";
+  const rows = body && typeof body === "object" ? (body as Record<string, unknown>)[String(field)] : undefined;
+  const label = typeof index === "number" ? rowLabel(rows, index, field === "steps" ? "step" : "ingredient") : "";
+  const n = typeof index === "number" ? index + 1 : 0;
   switch (field) {
     case "title":
       return tooLong ? "The title is too long (500 characters at most)." : "The title is required.";
@@ -89,14 +118,19 @@ function editMessage(issue: z.ZodIssue): string {
       return "Servings must be a whole number of 1 or more, or empty.";
     case "ingredients":
       if (typeof index !== "number") return tooLong ? "A recipe can have at most 500 ingredients." : "The ingredients are not valid.";
-      if (part === "name") return tooLong ? `Ingredient ${n}'s name is too long.` : `Ingredient ${n} needs a name.`;
-      if (part === "quantity") return `Ingredient ${n}'s amount is too long (200 characters at most).`;
-      if (part === "unit") return `Ingredient ${n}'s unit is too long (100 characters at most).`;
-      if (part === "estimated") return `Ingredient ${n} is marked as an estimate but has no amount.`;
-      return `Ingredient ${n} is not valid.`;
+      if (part === "name") return tooLong ? `${label}'s name is too long.` : `${label} needs a name.`;
+      if (part === "quantity") return `${label}'s amount is too long (200 characters at most).`;
+      if (part === "unit") return `${label}'s unit is too long (100 characters at most).`;
+      // The name itself is the problem, so the row is named by position.
+      if (part === "section") return `Ingredient ${n}'s section name is too long (100 characters at most).`;
+      if (part === "estimated") return `${label} is marked as an estimate but has no amount.`;
+      return `${label} is not valid.`;
     case "steps":
       if (typeof index !== "number") return tooLong ? "A recipe can have at most 500 steps." : "The steps are not valid.";
-      return tooLong ? `Step ${n} is too long (10 000 characters at most).` : `Step ${n} is empty.`;
+      if (part === "section" || stepProblem(issue) === "section") {
+        return `Step ${n}'s section name is too long (100 characters at most).`;
+      }
+      return stepProblem(issue) === "too_long" ? `${label} is too long (10 000 characters at most).` : `${label} is empty.`;
     case "tips":
       if (typeof index !== "number") return tooLong ? "A recipe can have at most 200 tips." : "The tips are not valid.";
       return tooLong ? `Tip ${n} is too long (5 000 characters at most).` : `Tip ${n} is empty.`;
@@ -105,12 +139,21 @@ function editMessage(issue: z.ZodIssue): string {
   }
 }
 
+// What is wrong with a step. A step failing both shapes (text, or
+// { text, section }) reports invalid_union; the reason is inside it.
+function stepProblem(issue: z.ZodIssue): "section" | "too_long" | "empty" {
+  const inner = issue.code === "invalid_union" ? issue.unionErrors.flatMap((error) => error.issues) : [issue];
+  const tooBig = inner.filter((item) => item.code === "too_big");
+  if (tooBig.some((item) => item.path.includes("section"))) return "section";
+  return tooBig.length ? "too_long" : "empty";
+}
+
 // Validates an edit body. Errors carry the API's code and a message.
 export function parseRecipeEdit(
   body: unknown,
 ): { ok: true; edit: RecipeEdit } | { ok: false; code: "INVALID_REQUEST" | typeof NOT_A_RECIPE; message: string } {
   const parsed = recipeEditSchema.safeParse(body);
-  if (!parsed.success) return { ok: false, code: "INVALID_REQUEST", message: editMessage(parsed.error.issues[0]) };
+  if (!parsed.success) return { ok: false, code: "INVALID_REQUEST", message: editMessage(parsed.error.issues[0], body) };
   const { ingredients, steps } = parsed.data;
   if (ingredients.length < RECIPE_MINIMUMS.ingredients || steps.length < RECIPE_MINIMUMS.steps) {
     return { ok: false, code: NOT_A_RECIPE, message: "A recipe needs at least one ingredient and one step." };
@@ -127,10 +170,22 @@ function storedQuantity(quantity: string | null): string | number | null {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
+// Stored steps, numbered from 1 within each section (rows with no section are
+// numbered among themselves), each tagged with its section when it has one.
+function storedInstructions(steps: { text: string; section: string | null }[]) {
+  const counts = new Map<string | null, number>();
+  return steps.map(({ text, section }) => {
+    const step = (counts.get(section) ?? 0) + 1;
+    counts.set(section, step);
+    return section ? { step, instruction: text, section } : { step, instruction: text };
+  });
+}
+
 // The stored recipe JSON with the edited fields replaced and everything else
 // (equipment, temperature, dietary tags, ...) kept.
 export function applyRecipeEdit(stored: unknown, edit: RecipeEdit): Record<string, unknown> {
   const base = isRecord(stored) ? stored : {};
+  const steps = edit.steps.map((step) => (typeof step === "string" ? { text: step, section: null } : { text: step.text, section: step.section ?? null }));
   return {
     ...base,
     title: edit.title,
@@ -147,9 +202,10 @@ export function applyRecipeEdit(stored: unknown, edit: RecipeEdit): Record<strin
       estimated: row.estimated ?? false,
       said: row.said ?? null,
       notes: row.notes ?? null,
+      ...(row.section ? { section: row.section } : {}),
     })),
-    instructions: edit.steps.map((instruction, index) => ({ step: index + 1, instruction })),
-    steps: edit.steps,
+    instructions: storedInstructions(steps),
+    steps: steps.map((step) => step.text),
     tips: edit.tips,
   };
 }

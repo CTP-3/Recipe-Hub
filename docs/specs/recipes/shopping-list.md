@@ -38,10 +38,12 @@ and switching between lists is one tap.
   the Create result) creates that recipe's list for the user — or opens it
   if it exists — with every ingredient scaled from the recipe's servings to
   the stepper's servings (6 servings of a 3-serving recipe doubles every
-  amount), then shows "List ready · View list" linking to
+  amount) — every section's ingredients included — then shows "List ready · View list" linking to
   `/shop?list=<id>`. Adding again replaces that list's items and servings
-  with the current ones. Ingredients repeated exactly (same name, amount and
-  unit; see [cookbook.md](cookbook.md)) become one row. Signed out, it links to `/account`. A saved recipe
+  with the current ones. Ingredients repeated exactly within one section
+  (same name, amount and unit; see [cookbook.md](cookbook.md)) become one
+  row; the same ingredient in two sections (butter for the dough and for the
+  filling) stays two rows. List rows carry no section names. Signed out, it links to `/account`. A saved recipe
   with no shared recipe behind it has no Add to list button.
 - **Amounts.** A leading amount is read from the quantity ("1 1/2", "½",
   "350ml"); a range uses its upper end. A unit comes from the unit field or

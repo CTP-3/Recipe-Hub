@@ -6,7 +6,8 @@
 // "Ingredients" with a servings stepper and one card of plain rows (name on
 // the left in Fraunces, the scaled amount on the right, or just the name;
 // exact repeats once); "Steps" listed in full in a card like the
-// ingredients; tips; the collapsed "View macro estimations" section, only
+// ingredients. A multi-part recipe shows a small heading per section above
+// its ingredients and above its steps, numbered from 1 in each section; tips; the collapsed "View macro estimations" section, only
 // when an estimate exists (RecipeNutrition.tsx); then extra actions and the
 // footer. A bar fixed to the bottom holds "Add to list"
 // and the main action (Save to cookbook).
@@ -20,6 +21,7 @@ import { DISH_ART } from "./illustrations";
 import { baseServings, scaleQuantity } from "../lib/scale-quantity";
 import { displayUnit, formatShoppingAmount, toShoppingInput } from "../lib/shopping";
 import { dedupeIngredients } from "../lib/dedupe-ingredients";
+import { groupBySection } from "../lib/recipe-sections";
 import type { IngredientInput } from "../lib/nutrition-math";
 
 export type DetailIngredient =
@@ -32,8 +34,9 @@ export type DetailIngredient =
       estimated?: boolean;
       said?: string | null;
       notes?: string | null;
+      section?: string | null;
     };
-export type DetailInstruction = string | { step?: number; instruction: string };
+export type DetailInstruction = string | { step?: number; instruction: string; section?: string | null };
 
 export type DetailRecipe = {
   title: string;
@@ -95,6 +98,14 @@ export function describeIngredient(item: DetailIngredient, factor: number) {
   const unit = known(item.unit ?? null) ? (displayUnit(item.unit) ?? "") : "";
   const amount = unit && !endsWithUnit(scaled, unit) ? `${scaled} ${unit}` : scaled;
   return { name, amount, estimated: item.estimated === true };
+}
+
+// One card of ingredient or step rows.
+const LIST_CARD = "mt-3 divide-y-[1.5px] divide-divider rounded-[22px] border-[1.5px] border-line bg-paper";
+
+// The small heading above one section's ingredients or steps.
+function SectionHeading({ children }: { children: React.ReactNode }) {
+  return <h3 className="mt-4 font-display text-xl font-bold text-brand">{children}</h3>;
 }
 
 // Unscaled name/quantity/unit for the nutrition maths.
@@ -228,6 +239,8 @@ export default function RecipeDetail({
   const Art = artFor(title);
   // Exact repeats show (and count) once; see lib/dedupe-ingredients.ts.
   const ingredients = useMemo(() => dedupeIngredients(recipe.ingredients), [recipe.ingredients]);
+  const ingredientGroups = useMemo(() => groupBySection(ingredients), [ingredients]);
+  const stepGroups = useMemo(() => groupBySection(recipe.instructions), [recipe.instructions]);
   const nutritionInputs = useMemo(() => ingredients.map(nutritionInput), [ingredients]);
   const foods = useRecipeNutrition(nutritionInputs, signedIn);
   const estimate = nutritionEstimate(nutritionInputs, foods, base, count);
@@ -310,26 +323,31 @@ export default function RecipeDetail({
           </div>
         </div>
         {ingredients.length ? (
-          <ul className="mt-3 divide-y-[1.5px] divide-divider rounded-[22px] border-[1.5px] border-line bg-paper">
-            {ingredients.map((item, index) => {
-              const { name, amount, estimated } = describeIngredient(item, factor);
-              return (
-                <li key={index} className="flex items-baseline justify-between gap-4 px-5 py-3.5">
-                  <span className="min-w-0 break-words font-display text-lg font-bold leading-snug">{name}</span>
-                  {amount && (
-                    <span className="max-w-[45%] shrink-0 break-words text-right text-base font-bold">
-                      {estimated && (
-                        <span className="font-normal text-ink-soft" title="Estimated amount">
-                          about{" "}
+          ingredientGroups.map((group, groupIndex) => (
+            <div key={group.section ?? `none-${groupIndex}`}>
+              {group.section && <SectionHeading>{group.section}</SectionHeading>}
+              <ul className={LIST_CARD}>
+                {group.rows.map((item, index) => {
+                  const { name, amount, estimated } = describeIngredient(item, factor);
+                  return (
+                    <li key={index} className="flex items-baseline justify-between gap-4 px-5 py-3.5">
+                      <span className="min-w-0 break-words font-display text-lg font-bold leading-snug">{name}</span>
+                      {amount && (
+                        <span className="max-w-[45%] shrink-0 break-words text-right text-base font-bold">
+                          {estimated && (
+                            <span className="font-normal text-ink-soft" title="Estimated amount">
+                              about{" "}
+                            </span>
+                          )}
+                          {amount}
                         </span>
                       )}
-                      {amount}
-                    </span>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))
         ) : (
           <p className="mt-3 text-sm text-ink-soft">No ingredients identified.</p>
         )}
@@ -341,22 +359,29 @@ export default function RecipeDetail({
         </h2>
         {known(recipe.temperature) && <p className="mt-2 text-sm font-bold">Oven: {recipe.temperature}</p>}
         {stepCount ? (
-          <ol className="mt-3 divide-y-[1.5px] divide-divider rounded-[22px] border-[1.5px] border-line bg-paper">
-            {recipe.instructions.map((step, index) => (
-              <li key={index} className="flex gap-3 px-5 py-3.5">
-                <span
-                  aria-hidden="true"
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sage-soft font-display font-bold text-brand"
-                >
-                  {index + 1}
-                </span>
-                <p className="min-w-0 break-words pt-1 leading-relaxed">
-                  <span className="sr-only">Step {index + 1}: </span>
-                  {typeof step === "string" ? step : step.instruction}
-                </p>
-              </li>
-            ))}
-          </ol>
+          stepGroups.map((group, groupIndex) => (
+            <div key={group.section ?? `none-${groupIndex}`}>
+              {group.section && <SectionHeading>{group.section}</SectionHeading>}
+              <ol className={LIST_CARD}>
+                {group.rows.map((step, index) => (
+                  <li key={index} className="flex gap-3 px-5 py-3.5">
+                    <span
+                      aria-hidden="true"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sage-soft font-display font-bold text-brand"
+                    >
+                      {index + 1}
+                    </span>
+                    <p className="min-w-0 break-words pt-1 leading-relaxed">
+                      <span className="sr-only">
+                        {group.section ? `${group.section}, step` : "Step"} {index + 1}:{" "}
+                      </span>
+                      {typeof step === "string" ? step : step.instruction}
+                    </p>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          ))
         ) : (
           <p className="mt-3 text-sm text-ink-soft">No steps identified.</p>
         )}

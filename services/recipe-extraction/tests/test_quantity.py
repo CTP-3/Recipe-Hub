@@ -50,12 +50,12 @@ class ExtractionStorageTests(unittest.TestCase):
         recipe = main.map_recipe_to_legacy(
             {
                 "title": "Test", "servings": None, "prep_minutes": None, "cook_minutes": None,
-                "ingredients": [
+                "sections": [{"name": None, "steps": ["Cook."], "ingredients": [
                     {"item": "corn starch", "quantity": "2 tbsp", "unit": None, "estimated": False, "said": "two tablespoons", "notes": None},
                     {"item": "chicken", "quantity": "800g", "unit": "g", "estimated": False, "said": None, "notes": None},
                     {"item": "salt", "quantity": "to taste", "unit": None, "estimated": False, "said": None, "notes": None},
-                ],
-                "steps": ["Cook."], "tips": [],
+                ]}],
+                "tips": [],
             }
         )
         rows = [(i["quantity"], i["unit"], i["said"]) for i in recipe["ingredients"]]

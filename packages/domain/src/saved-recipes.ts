@@ -6,6 +6,10 @@ import { createHash } from "node:crypto";
 import { Prisma, prisma } from "@project/db";
 import { z } from "zod";
 
+// The part of a multi-part recipe a row belongs to ("Filling"); absent or
+// null for none. See docs/specs/recipes/video-recipes.md.
+const sectionSchema = z.string().max(100).nullable().optional();
+
 // One ingredient: either plain text, or a structured object. An ingredient
 // marked `estimated` must carry a quantity.
 const ingredientSchema = z
@@ -29,6 +33,7 @@ const ingredientSchema = z
         estimated: z.boolean().optional(),
         said: z.string().max(10_000).nullable().optional(),
         notes: z.string().max(10_000).nullable().optional(),
+        section: sectionSchema,
       })
       .strict()
       .refine(
@@ -56,6 +61,7 @@ const instructionSchema = z.union([
     .object({
       step: z.number().int().positive().optional(),
       instruction: z.string().max(10_000).refine((value) => value.trim().length > 0),
+      section: sectionSchema,
     })
     .strict(),
 ]);
