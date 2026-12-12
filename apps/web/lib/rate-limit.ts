@@ -44,7 +44,8 @@ export const NEW_RECIPES_RULE: RateRule = {
 };
 
 // Link inspections (a paid provider call) per signed-in account per 24
-// hours, checked by POST /api/media/inspect. Kept in memory, so a web restart
+// hours, checked by POST /api/media/inspect and an admin's
+// POST /api/admin/recipes/:id/regenerate (one shared count: accountInspections). Kept in memory, so a web restart
 // starts every count again.
 export const INSPECTIONS_RULE: RateRule = {
   name: "inspections",
@@ -55,6 +56,7 @@ export const INSPECTIONS_RULE: RateRule = {
 const EXTRACTION_PATHS = [
   /^\/api\/recipes\/jobs\/?$/,
   /^\/api\/media\/inspect\/?$/,
+  /^\/api\/admin\/recipes\/[^/]+\/regenerate\/?$/,
 ];
 
 const SIGNIN_PATHS = /^\/api\/auth\/(signin|callback)(\/|$)/;
@@ -105,3 +107,7 @@ export class RateLimiter {
     if (this.windows.size >= this.maxKeys) this.windows.clear();
   }
 }
+
+// The per-account inspections count (INSPECTIONS_RULE), shared by every
+// route that makes the paid provider lookup for a signed-in account.
+export const accountInspections = new RateLimiter();

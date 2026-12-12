@@ -1,16 +1,25 @@
 // Recipe detail page (/recipe/:id) for a generated recipe. Visible if it is
-// published, or the user contributed or saved it; otherwise 404. The only
-// actions are Save to cookbook and Add to list; admins also get Unpublish,
-// Change cover image and Edit recipe.
+// published, or the user contributed or saved it; otherwise 404. Admins
+// (checked here, on the server) can open any recipe; an unpublished one shows
+// a note. The only actions are Save to cookbook and Add to list; admins also
+// get Unpublish, Change cover image, Edit recipe and Regenerate from video.
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { auth } from "@project/auth";
-import { getAccountSettings, getGeneratedRecipeForUser, isAdmin, savedRecipePayloadSchema } from "@project/domain";
+import {
+  getAccountSettings,
+  getGeneratedRecipeForAdmin,
+  getGeneratedRecipeForUser,
+  getRegenerationStatus,
+  isAdmin,
+  savedRecipePayloadSchema,
+} from "@project/domain";
 import OriginalVideoAttribution from "../../../components/OriginalVideoAttribution";
 import RecipeDetail from "../../../components/RecipeDetail";
 import SaveGeneratedRecipeButton from "../../../components/SaveGeneratedRecipeButton";
 import UnpublishRecipeButton from "../../../components/UnpublishRecipeButton";
 import ChangeCoverButton from "../../../components/admin/ChangeCoverButton";
+import RegenerateRecipeButton from "../../../components/admin/RegenerateRecipeButton";
 import { recipeCoverUrl } from "../../../lib/recipe-cover-url";
 
 export const dynamic = "force-dynamic";
@@ -25,9 +34,11 @@ export default async function RecipeDetailPage({
   const { id } = await params;
   const session = await auth();
   const userId = session?.user?.id ?? null;
-  const [generated, settings] = await Promise.all([
-    getGeneratedRecipeForUser(id, userId),
+  const admin = Boolean(userId) && isAdmin(session?.user?.email);
+  const [generated, settings, regeneration] = await Promise.all([
+    admin ? getGeneratedRecipeForAdmin(id) : getGeneratedRecipeForUser(id, userId),
     userId ? getAccountSettings(userId) : null,
+    admin ? getRegenerationStatus(id) : null,
   ]);
   if (!generated) notFound();
 
@@ -84,7 +95,13 @@ export default async function RecipeDetailPage({
         />
       }
       actions={
-        isAdmin(session?.user?.email) ? (
+        admin ? (
+          <>
+            {generated.visibility !== "PUBLIC" && (
+              <p className="rounded-[14px] bg-terracotta-soft px-4 py-3 text-sm font-bold text-terracotta-dark">
+                Unpublished — not on Explore. Only admins, its contributor and people who saved it can open it.
+              </p>
+            )}
           <UnpublishRecipeButton recipeId={generated.id} published={generated.visibility === "PUBLIC"}>
             <ChangeCoverButton recipeId={generated.id} />
             <Link
@@ -93,7 +110,9 @@ export default async function RecipeDetailPage({
             >
               Edit recipe
             </Link>
+            <RegenerateRecipeButton recipeId={generated.id} initial={regeneration ?? undefined} />
           </UnpublishRecipeButton>
+          </>
         ) : undefined
       }
       footer={

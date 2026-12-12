@@ -452,7 +452,9 @@ export async function findKnownVideoSource(input: Pick<VideoSourceInput, "source
 
 // Sorts an existing job into what the submitter gets.
 async function classify(existing: VideoSourceWithRecipe, input: VideoSourceInput): Promise<VideoSubmission> {
-  if (existing.status === "READY" && existing.generatedRecipe) {
+  // A recipe exists: it is the answer, even while an admin regenerates it
+  // (nobody is attached to that job).
+  if (existing.generatedRecipe) {
     return { kind: "already_made", source: existing, shouldQueue: false };
   }
   if (existing.outcome === "not_a_recipe") return { kind: "not_a_recipe", source: existing, shouldQueue: false };
@@ -595,17 +597,22 @@ export async function completeVideoSource(
         visibility: isRealRecipe(recipe) ? "PUBLIC" : "PRIVATE",
         updatedAt: new Date(),
       },
+      // An existing recipe means an admin regeneration: new content and
+      // evidence, published again, same id and cover; bookmarks get the new
+      // title below.
       update: {
         title,
         recipe: recipe as Prisma.InputJsonValue,
         transcript: result.transcript ?? null,
         ocrCandidates: result.ocrCandidates as Prisma.InputJsonValue | undefined,
         model: result.model ?? null,
-        ...(result.coverImageKey
-          ? { coverImageKey: result.coverImageKey }
-          : {}),
+        ...(isRealRecipe(recipe) ? { visibility: "PUBLIC" as const } : {}),
         updatedAt: new Date(),
       },
+    });
+    await transaction.savedRecipe.updateMany({
+      where: { generatedRecipeId: generatedRecipe.id, NOT: { title } },
+      data: { title },
     });
     await transaction.videoSource.update({
       where: { id: sourceId },
@@ -613,6 +620,8 @@ export async function completeVideoSource(
         status: "READY",
         statusUpdatedAt: new Date(),
         errorMessage: null,
+        outcome: null,
+        outcomeDetails: Prisma.DbNull,
         lastProcessedAt: new Date(),
         uploadBlobKey: null,
       },
@@ -628,8 +637,9 @@ export const CANCELLED_MESSAGE = "Cancelled.";
 // access token) cancels a queued or running job. Returns the job's uploaded-video key (for the
 // caller to delete) or null when the job is not theirs or already finished.
 export async function cancelVideoSource(sourceId: string, userId: string | null, accessToken: string | null) {
-  const source = await prisma.videoSource.findUnique({ where: { id: sourceId } });
-  if (!source) return null;
+  const source = await prisma.videoSource.findUnique({ where: { id: sourceId }, include: { generatedRecipe: { select: { id: true } } } });
+  // A source with a recipe is only ever running an admin regeneration.
+  if (!source || source.generatedRecipe) return null;
   const mine =
     (userId !== null && source.requestedById === userId) ||
     (accessToken !== null && source.accessTokenHash === hashVideoAccessToken(accessToken));
@@ -647,8 +657,13 @@ export async function markVideoSourceNotARecipe(
   sourceId: string,
   details: { ingredients: number; steps: number; transcript: boolean },
 ) {
+  const regenerated = await endRegeneration(
+    sourceId,
+    `No recipe was found in the video this time (${details.ingredients} ingredients, ${details.steps} steps).`,
+  );
+  if (regenerated) return "not_a_recipe" as const;
   await prisma.videoSource.updateMany({
-    where: { id: sourceId, status: { not: "READY" } },
+    where: { id: sourceId, status: { not: "READY" }, generatedRecipe: { is: null } },
     data: {
       status: "FAILED",
       statusUpdatedAt: new Date(),
@@ -662,18 +677,50 @@ export async function markVideoSourceNotARecipe(
   return "not_a_recipe" as const;
 }
 
+// A regenerated source whose last regeneration failed keeps the message in
+// outcomeDetails as { regenerationError } (outcome stays null: the column only
+// allows 'not_a_recipe'). See docs/specs/recipes/video-recipes.md.
+function regenerationError(details: Prisma.JsonValue | null): string | null {
+  if (!details || typeof details !== "object" || Array.isArray(details)) return null;
+  const message = (details as Record<string, unknown>).regenerationError;
+  return typeof message === "string" ? message : null;
+}
+
+// Ends a failed admin regeneration: a source that has a recipe goes back to
+// READY with the recipe untouched and the message kept for the admin (never
+// FAILED or not_a_recipe, and errorMessage stays empty so users polling the
+// job see no error). True when the source was a running regeneration.
+async function endRegeneration(sourceId: string, message: string): Promise<boolean> {
+  const ended = await prisma.videoSource.updateMany({
+    where: { id: sourceId, status: { not: "READY" }, generatedRecipe: { isNot: null } },
+    data: {
+      status: "READY",
+      statusUpdatedAt: new Date(),
+      errorMessage: null,
+      outcome: null,
+      outcomeDetails: { regenerationError: message.slice(0, 2_000) },
+      uploadBlobKey: null,
+    },
+  });
+  return ended.count > 0;
+}
+
 // Records an error for a job that has not finished. It becomes FAILED and a
 // later submission retries it.
 export async function failVideoSource(sourceId: string, message: string) {
+  if (await endRegeneration(sourceId, message)) return { count: 1 };
   return prisma.videoSource.updateMany({
-    where: { id: sourceId, status: { not: "READY" } },
+    where: { id: sourceId, status: { not: "READY" }, generatedRecipe: { is: null } },
     data: { status: "FAILED", statusUpdatedAt: new Date(), errorMessage: message.slice(0, 2_000) },
   });
 }
 
 // Unscoped read for the worker only; never call this from a web route.
 export async function getVideoSourceForWorker(sourceId: string) {
-  return prisma.videoSource.findUnique({ where: { id: sourceId } });
+  return prisma.videoSource.findUnique({
+    where: { id: sourceId },
+    include: { generatedRecipe: { select: { id: true } } },
+  });
 }
 
 // A job's status for polling. Jobs are shared — anyone who submitted the
@@ -741,7 +788,9 @@ export async function saveGeneratedRecipeForUser(
 ) {
   return prisma.$transaction(async (transaction) => {
     let recipe = await transaction.generatedRecipe.findFirst({
-      where: { id: generatedRecipeId, videoSource: { status: "READY" } },
+      // No source-status check: a recipe exists only once made, and stays
+      // savable while an admin regenerates it.
+      where: { id: generatedRecipeId },
       include: { videoSource: true },
     });
     if (!recipe) return null;
@@ -798,6 +847,67 @@ export async function listCreatedRecipesForUser(userId: string) {
 // public reads. It stays readable to its contributor and to users who saved
 // it, and the same video is still answered as already made. Returns false for
 // an unknown recipe.
+// ---------------------------------------------------------------------------
+// Admin regeneration (POST/GET /api/admin/recipes/:id/regenerate). Callers
+// must have checked the admin session first.
+// ---------------------------------------------------------------------------
+
+// Any recipe by id, whatever its visibility, for an admin's recipe page.
+export async function getGeneratedRecipeForAdmin(id: string) {
+  return prisma.generatedRecipe.findUnique({
+    where: { id },
+    include: { videoSource: true, owner: { select: { name: true, username: true } } },
+  });
+}
+
+// What a regeneration would run on: the recipe's video source, or null for
+// an unknown recipe.
+export async function getRegenerationSource(recipeId: string) {
+  const recipe = await prisma.generatedRecipe.findUnique({
+    where: { id: recipeId },
+    select: { videoSource: true },
+  });
+  return recipe?.videoSource ?? null;
+}
+
+// Puts a READY source with a recipe back in the queue for regeneration,
+// clearing the last failure. False when it is not READY (already queued or
+// running), so a double press starts one job.
+export async function queueRecipeRegeneration(sourceId: string): Promise<boolean> {
+  const queued = await prisma.videoSource.updateMany({
+    where: { id: sourceId, status: "READY", generatedRecipe: { isNot: null } },
+    data: {
+      status: "QUEUED",
+      statusUpdatedAt: new Date(),
+      errorMessage: null,
+      outcome: null,
+      outcomeDetails: Prisma.DbNull,
+    },
+  });
+  return queued.count === 1;
+}
+
+// A regeneration that could not be queued (provider or queue error after
+// the source was reset) ends like a failed one: recipe untouched.
+export async function failRecipeRegeneration(sourceId: string, message: string) {
+  await endRegeneration(sourceId, message);
+}
+
+export type RegenerationStatus =
+  | { status: "idle" | "queued" | "processing"; message: null }
+  | { status: "failed"; message: string };
+
+// The progress of a recipe's regeneration, or null for an unknown recipe.
+export async function getRegenerationStatus(recipeId: string): Promise<RegenerationStatus | null> {
+  const source = await getRegenerationSource(recipeId);
+  if (!source) return null;
+  if (source.status === "QUEUED") return { status: "queued", message: null };
+  if (source.status === "PROCESSING") return { status: "processing", message: null };
+  const failure = regenerationError(source.outcomeDetails);
+  if (failure) return { status: "failed", message: failure };
+  return { status: "idle", message: null };
+}
+
 export async function unpublishGeneratedRecipe(id: string) {
   const updated = await prisma.generatedRecipe.updateMany({ where: { id }, data: { visibility: "PRIVATE" } });
   return updated.count === 1;
@@ -825,8 +935,8 @@ export async function listPublishedRecipes(cursor?: string, limit = 12, search?:
   const contains = literal ? { contains: literal, mode: "insensitive" as const } : null;
   const recipes = await prisma.generatedRecipe.findMany({
     where: {
+      // Stays listed while an admin regenerates it.
       visibility: "PUBLIC",
-      videoSource: { status: "READY" },
       ...(contains
         ? {
             OR: [

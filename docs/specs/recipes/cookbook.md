@@ -64,10 +64,12 @@ into. A recipe page has to be quick to read in the kitchen.
   Then tips; the
   collapsed **View macro estimations** section when an estimate exists (see
   [nutrition-lookup.md](nutrition-lookup.md)); for an admin only,
-  **Unpublish from Explore**, **Change cover image** and **Edit recipe**
-  (see [video-recipes.md](video-recipes.md)); and a note naming who added
+  **Unpublish from Explore**, **Change cover image**, **Edit recipe** and
+  **Regenerate from video**, with an "Unpublished" note above them on a
+  recipe that is not on Explore (see [video-recipes.md](video-recipes.md)); and a note naming who added
   the recipe plus the AI disclaimer. There is no publish, regenerate, edit
-  or cover control for anyone else.
+  or cover control for anyone else, and only admins can open an unpublished
+  recipe they neither contributed nor saved.
 - Ingredient rows are not interactive and have no icons: the name on the
   left in Fraunces, the amount on the right (e.g. "2 tbsp"), scaled with the
   stepper. An ingredient the recipe gives no amount for shows only its

@@ -12,6 +12,8 @@ import { clearActiveJob } from "../../lib/create-jobs";
 
 type Props = {
   recipe: { id: string; title: string; coverSrc: string | null; creator: string | null } | null;
+  // Set only for an admin, on a recipe that is unavailable to everyone else.
+  adminRecipeId?: string | null;
 };
 
 const PRIMARY =
@@ -19,7 +21,7 @@ const PRIMARY =
 const SECONDARY =
   "inline-flex h-[52px] w-full items-center justify-center rounded-full border-[1.5px] border-brand bg-paper px-6 text-base font-bold text-brand hover:bg-sage-soft";
 
-export default function AlreadyMade({ recipe }: Props) {
+export default function AlreadyMade({ recipe, adminRecipeId = null }: Props) {
   const open = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
     clearActiveJob();
@@ -70,6 +72,11 @@ export default function AlreadyMade({ recipe }: Props) {
         {recipe && (
           <Link ref={open} href={`/recipe/${encodeURIComponent(recipe.id)}`} className={PRIMARY}>
             Open recipe
+          </Link>
+        )}
+        {!recipe && adminRecipeId && (
+          <Link ref={open} href={`/recipe/${encodeURIComponent(adminRecipeId)}`} className={SECONDARY}>
+            Open recipe (admin)
           </Link>
         )}
         <Link href="/create" className={recipe ? SECONDARY : PRIMARY}>
